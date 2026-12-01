@@ -24,6 +24,7 @@ export default function App() {
   const [emotes, setEmotes] = useState([]); // floating reactions
   const [restoring, setRestoring] = useState(!!getSavedRoom());
   const [busy, setBusy] = useState(false); // guards double-tap create/join
+  const [lastStateAt, setLastStateAt] = useState(Date.now());
   const playerId = getPlayerId();
 
   const pushToast = useCallback((message, type = "info") => {
@@ -67,6 +68,7 @@ export default function App() {
     const onDisconnect = () => setConnected(false);
     const onState = (s) => {
       setRoom(s);
+      setLastStateAt(Date.now());
       setRestoring(false);
     };
     const onRole = (r) => setRole(r);
@@ -111,6 +113,16 @@ export default function App() {
     if (room?.phase === "lobby") setRole(null);
   }, [room?.phase]);
 
+  // During reveal, aggressively resync until result arrives to avoid blank/late result screens.
+  useEffect(() => {
+    if (!connected || !room?.code) return;
+    if (room.phase !== "reveal" || room.result) return;
+    const t = setInterval(() => {
+      socket.emit("room:sync");
+    }, 900);
+    return () => clearInterval(t);
+  }, [connected, room?.code, room?.phase, room?.result]);
+
   // Recover quickly if a state event is missed, without requiring manual reload.
   useEffect(() => {
     if (!connected || !room?.code) return;
@@ -119,6 +131,28 @@ export default function App() {
     }, 4000);
     return () => clearInterval(t);
   }, [connected, room?.code]);
+
+  // If state stream is stale, force a re-join attach in background.
+  useEffect(() => {
+    if (!connected || !room?.code) return;
+    let running = false;
+    const t = setInterval(async () => {
+      if (running) return;
+      const staleMs = Date.now() - lastStateAt;
+      if (staleMs < 7000) return;
+      running = true;
+      try {
+        await emit("room:join", {
+          code: room.code,
+          name: getSavedName() || name || "Agent",
+          playerId,
+        });
+      } finally {
+        running = false;
+      }
+    }, 2500);
+    return () => clearInterval(t);
+  }, [connected, room?.code, lastStateAt, name, playerId]);
 
   const me = room?.players.find((p) => p.id === playerId) || null;
   const isHost = me?.isHost;
@@ -135,6 +169,9 @@ export default function App() {
       else {
         saveRoom(res.code);
         window.history.replaceState({}, "", `${window.location.pathname}?room=${res.code}`);
+        if (res.waitingNextRound) {
+          pushToast("Joined mid-game. You will play from next round.");
+        }
         socket.emit("room:sync");
       }
     },
@@ -218,6 +255,9 @@ export default function App() {
     async settings(partial) {
       const res = await emit("room:settings", partial);
       if (res.error) pushToast(res.error, "error");
+    },
+    async sync() {
+      await emit("room:sync");
     },
     async kick(id) {
       const res = await emit("room:kick", { playerId: id });

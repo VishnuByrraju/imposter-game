@@ -23,6 +23,8 @@ export default function CluePhase() {
   const orderedPlayers = (room.order?.length ? room.order : room.players.map((p) => p.id))
     .map((id) => room.players.find((p) => p.id === id))
     .filter(Boolean);
+  const me = room.players.find((p) => p.id === playerId);
+  const waitingNextRound = me?.isActive === false;
 
   const submit = () => {
     if (!voice && !clue.trim()) return;
@@ -73,6 +75,14 @@ export default function CluePhase() {
       </div>
 
       <RoleCard role={role} phase={room.phase} />
+
+      {waitingNextRound && (
+        <Panel tab="Observer" tabTone="gold">
+          <div className="text-sm text-ink-dim">
+            You joined during an active round. You can watch now and will automatically play from the next round.
+          </div>
+        </Panel>
+      )}
 
       {isRolePhase && (
         <Panel tab="Readiness" tabTone="gold">

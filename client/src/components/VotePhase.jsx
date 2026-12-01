@@ -32,6 +32,8 @@ export default function VotePhase() {
     isLastGuessPhase &&
     room.lastGuessImposterId === playerId &&
     role?.isImposter;
+  const me = room.players.find((p) => p.id === playerId);
+  const waitingNextRound = me?.isActive === false;
 
   const selectedCategories =
     Array.isArray(room.settings?.categorySelections) && room.settings.categorySelections.length
@@ -81,6 +83,13 @@ export default function VotePhase() {
       </div>
 
       {isVotePhase && (
+        waitingNextRound ? (
+          <Panel raised tab="Observer" tabTone="gold">
+            <p className="text-sm text-ink-dim">
+              You joined mid-round, so you cannot vote in this round. You will be added automatically from the next round.
+            </p>
+          </Panel>
+        ) : (
         <>
           <Panel raised tab="Accusation" tabTone="danger">
             <h2 className="font-display text-3xl uppercase leading-none sm:text-4xl">
@@ -182,6 +191,7 @@ export default function VotePhase() {
             )}
           </div>
         </>
+        )
       )}
 
       {isLastGuessPhase && (

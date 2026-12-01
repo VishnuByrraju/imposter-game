@@ -9,11 +9,13 @@ import { CATEGORIES } from "../constants.js";
 export default function RevealPhase() {
   const { room, isHost, playerId, actions } = useGame();
   const [customCategoryLabel, setCustomCategoryLabel] = useState("");
+  const players = Array.isArray(room.players) ? room.players : [];
+  const votes = Array.isArray(room.votes) ? room.votes : [];
   const result = room.result;
 
   const imposterIds = result?.imposterIds || [];
   const imposters = imposterIds
-    .map((id) => room.players.find((p) => p.id === id))
+    .map((id) => players.find((p) => p.id === id))
     .filter(Boolean);
   const iAmImposter = imposterIds.includes(playerId);
   const cat = categoryMeta(result?.category) || (result?.category ? { emoji: "🏷️", label: result.category } : null);
@@ -55,13 +57,16 @@ export default function RevealPhase() {
 
   const votesByTarget = useMemo(() => {
     const map = {};
-    for (const v of room.votes) (map[v.targetId] ||= []).push(v.voterId);
+    for (const v of votes) {
+      if (!v?.targetId || !v?.voterId) continue;
+      (map[v.targetId] ||= []).push(v.voterId);
+    }
     return map;
-  }, [room.votes]);
+  }, [votes]);
 
   const scoreboard = useMemo(
-    () => [...room.players].sort((a, b) => b.score - a.score),
-    [room.players]
+    () => [...players].sort((a, b) => Number(b.score || 0) - Number(a.score || 0)),
+    [players]
   );
 
   useEffect(() => {
@@ -90,13 +95,16 @@ export default function RevealPhase() {
           <p className="mt-2 text-sm text-ink-dim">
             We're syncing votes and verdict. If this takes too long, the host can move to the next round.
           </p>
-          {isHost && (
-            <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button className="btn-ghost" onClick={actions.sync}>
+              Retry sync
+            </button>
+            {isHost && (
               <button className="btn-primary" onClick={actions.next} disabled={room.matchOver}>
                 Next round
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </Panel>
       </div>
     );
@@ -180,7 +188,7 @@ export default function RevealPhase() {
       {/* Votes */}
       <Panel tab="Tally">
         <div className="flex flex-col gap-1.5">
-          {room.players
+          {players
             .filter((p) => (votesByTarget[p.id] || []).length > 0)
             .sort(
               (a, b) =>
@@ -208,10 +216,10 @@ export default function RevealPhase() {
                     {voters.map((vid) => (
                       <span
                         key={vid}
-                        title={room.players.find((x) => x.id === vid)?.name}
+                        title={players.find((x) => x.id === vid)?.name}
                         className="text-base"
                       >
-                        {room.players.find((x) => x.id === vid)?.avatar}
+                        {players.find((x) => x.id === vid)?.avatar}
                       </span>
                     ))}
                     <span className="mono ml-2 border border-line px-2 py-0.5 text-sm">

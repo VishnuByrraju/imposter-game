@@ -128,6 +128,7 @@ class Player {
       survivedRounds: 0,
     };
     this.kicked = false;
+    this.pendingNextRound = false;
   }
 
   static from(snapshot) {
@@ -147,6 +148,7 @@ class Player {
       survivedRounds: Number(snapshot.stats?.survivedRounds || 0),
     };
     p.kicked = !!snapshot.kicked;
+    p.pendingNextRound = !!snapshot.pendingNextRound;
     return p;
   }
 
@@ -165,6 +167,7 @@ class Player {
       roleReady: this.roleReady,
       stats: this.stats,
       kicked: this.kicked,
+      pendingNextRound: this.pendingNextRound,
     };
   }
 }
@@ -348,7 +351,7 @@ class Room {
     player.name = String(name || player.name).trim().slice(0, 16) || player.name;
     player.nameKey = normalizeName(player.name);
     player.connected = true;
-    player.isActive = true;
+    player.isActive = player.pendingNextRound ? false : true;
     player.socketId = socketId;
     player.disconnectedAt = null;
     this.touch();
@@ -625,6 +628,15 @@ class Room {
   }
 
   startRound() {
+    // Players who joined during an active round are spectators until now.
+    // Promote connected inactive players for the new round.
+    for (const p of this.playerList) {
+      if (p.connected && !p.kicked && (p.pendingNextRound || !p.isActive)) {
+        p.isActive = true;
+        p.pendingNextRound = false;
+      }
+    }
+
     const active = this.activeConnectedPlayers();
     if (active.length < MIN_PLAYERS) {
       return { error: "Need at least 3 active players to start." };
@@ -1151,6 +1163,8 @@ class Room {
     this.settings.roomLocked = false;
 
     for (const p of this.playerList) {
+      p.isActive = !!p.connected && !p.kicked;
+      p.pendingNextRound = false;
       p.ready = false;
       p.roleReady = false;
     }

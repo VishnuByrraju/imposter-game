@@ -82,6 +82,7 @@ function pickAvatar(room) {
 function sync(room) {
   if (!room) return;
   const state = room.publicState();
+  room._lastBroadcastAt = Date.now();
   dlog(`sync room=${room.code} phase=${room.phase} players=${state.players.length}`);
   io.to(room.code).emit("room:state", state);
 
@@ -115,7 +116,7 @@ io.on("connection", (socket) => {
     socket.data.playerId = player.id;
     player.socketId = socket.id;
     player.connected = true;
-    player.isActive = true;
+    if (player.isActive !== false) player.isActive = true;
     player.disconnectedAt = null;
     socket.join(room.code);
     room.touch();
@@ -178,23 +179,32 @@ io.on("connection", (socket) => {
       return sync(room);
     }
 
-    if (room.settings.roomLocked || room.phase !== PHASES.LOBBY) {
-      return cb?.({ error: "Room is locked or game already in progress." });
+    if (room.settings.roomLocked) {
+      return cb?.({ error: "Room is locked." });
     }
 
-    const activeCount = room.activePlayers().length;
+    const activeCount = room.playerList.length;
     const cap = Math.min(MAX_PLAYERS, room.settings.maxPlayers || MAX_PLAYERS);
     if (activeCount >= cap) {
       return cb?.({ error: "Room is full." });
     }
 
+    const joiningMidGame = room.phase !== PHASES.LOBBY;
+
     const id = String(playerId || "").trim() || `p_${Math.random().toString(36).slice(2, 10)}`;
     const player = makePlayer(id, clean, pickAvatar(room));
+    if (joiningMidGame) {
+      // Join as spectator for fairness. They become active next round.
+      player.isActive = false;
+      player.pendingNextRound = true;
+    }
     room.addPlayer(player);
     attach(room, player);
 
-    cb?.({ ok: true, code: room.code });
-    dlog(`room:join fresh code=${room.code} player=${player.id} name=${player.name}`);
+    cb?.({ ok: true, code: room.code, waitingNextRound: joiningMidGame });
+    dlog(
+      `room:join fresh code=${room.code} player=${player.id} name=${player.name} midgame=${joiningMidGame}`
+    );
     sync(room);
   });
 
@@ -215,7 +225,6 @@ io.on("connection", (socket) => {
       return cb?.({ error: `Need at least ${MIN_PLAYERS} connected players.` });
     }
 
-    room.settings.roomLocked = true;
     const res = room.startRound();
     if (res.error) return cb?.(res);
 
@@ -506,6 +515,7 @@ io.on("connection", (socket) => {
 // Timer/maintenance loop: handles phase transitions, timer expiry, grace periods.
 setInterval(() => {
   let changed = false;
+  const nowMs = Date.now();
 
   for (const room of listRooms()) {
     const before = `${room.phase}:${room.updatedAt}`;
@@ -521,6 +531,13 @@ setInterval(() => {
     if (before !== after) {
       changed = true;
       dlog(`tick transition code=${room.code} phase=${room.phase} round=${room.round}`);
+      sync(room);
+      continue;
+    }
+
+    // Safety heartbeat: rebroadcast state periodically so clients recover
+    // from missed packets without manual refresh.
+    if (!room._lastBroadcastAt || nowMs - room._lastBroadcastAt > 2500) {
       sync(room);
     }
   }
