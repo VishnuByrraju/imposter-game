@@ -887,6 +887,16 @@ class Room {
     return { ok: true };
   }
 
+  startVotingNow(requesterId) {
+    if (requesterId !== this.hostId) return { error: "Only host can start voting." };
+    if (this.phase !== PHASES.DISCUSSION) {
+      return { error: "Voting can only be started during discussion." };
+    }
+    this.startVoting();
+    this.touch();
+    return { ok: true };
+  }
+
   resolveVote() {
     const counts = new Map();
     for (const p of this.voteCandidates.length
@@ -1151,6 +1161,24 @@ class Room {
   publicState() {
     const revealing = this.phase === PHASES.REVEAL;
     const showCat = this.settings.revealCategory && this.phase !== PHASES.LOBBY;
+    const revealResult = revealing
+      ? this.result || {
+          mode: this.settings.mode,
+          imposterIds: [...this.imposterIds],
+          imposterWord: this.imposterWord,
+          commonWord: this.commonWord,
+          category: this.category,
+          hint: this.hint,
+          votedOutId: null,
+          tie: false,
+          caught: false,
+          tally: [],
+          voteDetails: [...this.votes.entries()].map(([voterId, targetId]) => ({ voterId, targetId })),
+          winner: null,
+          scoreDeltas: {},
+          incomplete: true,
+        }
+      : null;
 
     return {
       code: this.code,
@@ -1186,7 +1214,7 @@ class Room {
         : [],
       voteRound: this.voteRound,
       voteCandidates: this.voteCandidates,
-      result: revealing ? this.result : null,
+      result: revealResult,
       pendingResult:
         this.phase === PHASES.LAST_GUESS && this.result
           ? {

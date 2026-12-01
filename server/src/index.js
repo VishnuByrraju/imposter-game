@@ -347,6 +347,17 @@ io.on("connection", (socket) => {
     sync(room);
   });
 
+  socket.on("game:startVoting", (_p, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    const res = room.startVotingNow(socket.data.playerId);
+    if (res.error) return cb?.(res);
+    cb?.({ ok: true });
+    dlog(`discussion:startVoting code=${room.code} by=${socket.data.playerId}`);
+    saveRooms();
+    sync(room);
+  });
+
   socket.on("game:emote", ({ emote }, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });

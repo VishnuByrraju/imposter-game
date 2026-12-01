@@ -178,6 +178,9 @@ export default function CluePhase() {
             <div className="mt-3 flex flex-wrap gap-2">
               {isHost && (
                 <>
+                  <button className="btn-primary !py-2 !text-xs" onClick={actions.startVoting}>
+                    Next: Guess the imposter
+                  </button>
                   <button className="btn-ghost !py-2 !text-xs" onClick={actions.discussionPause}>
                     Pause
                   </button>
@@ -193,7 +196,11 @@ export default function CluePhase() {
                 </>
               )}
               <span className="label !text-ink-dim">
-                {room.paused ? "discussion paused" : "discussion live"}
+                {room.paused
+                  ? "discussion paused"
+                  : isHost
+                  ? "start voting anytime or wait for timer"
+                  : "host will move to guessing soon"}
               </span>
             </div>
           )}

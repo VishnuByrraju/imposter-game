@@ -171,6 +171,10 @@ export default function App() {
       const res = await emit("game:discussionAddTime", { seconds });
       if (res.error) pushToast(res.error, "error");
     },
+    async startVoting() {
+      const res = await emit("game:startVoting");
+      if (res.error) pushToast(res.error, "error");
+    },
     async lastGuess(guess) {
       const res = await emit("game:lastGuess", { guess });
       if (res.error) pushToast(res.error, "error");

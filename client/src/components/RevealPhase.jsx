@@ -77,7 +77,30 @@ export default function RevealPhase() {
     })();
   }, [result]);
 
-  if (!result) return null;
+  if (!result) {
+    return (
+      <div className="flex flex-1 flex-col gap-4 pt-12">
+        <div className="flex items-center justify-between">
+          <Logo small />
+          <PhaseBadge phase="reveal" round={room.round} />
+        </div>
+
+        <Panel raised tab="Result" tabTone="gold" className="text-center">
+          <div className="font-display text-3xl uppercase">Finalizing result…</div>
+          <p className="mt-2 text-sm text-ink-dim">
+            We're syncing votes and verdict. If this takes too long, the host can move to the next round.
+          </p>
+          {isHost && (
+            <div className="mt-4 flex justify-center">
+              <button className="btn-primary" onClick={actions.next} disabled={room.matchOver}>
+                Next round
+              </button>
+            </div>
+          )}
+        </Panel>
+      </div>
+    );
+  }
 
   const crewWon = result.winner ? result.winner === "CREW" : result.caught;
   const youWon = crewWon ? !iAmImposter : iAmImposter;
