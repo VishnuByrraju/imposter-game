@@ -347,11 +347,11 @@ function Settings({ s, isHost, set, maxImposters }) {
             <Stepper
               value={s.maxPlayers || 10}
               min={3}
-              max={15}
+              max={20}
               disabled={!isHost}
               onChange={(v) => set({ maxPlayers: v })}
             />
-            <span className="label">3-15</span>
+            <span className="label">3-20</span>
           </div>
         </div>
 

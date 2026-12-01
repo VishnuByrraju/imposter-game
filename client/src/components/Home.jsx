@@ -14,7 +14,10 @@ export default function Home() {
   const loadPublicCases = async () => {
     setLoadingPublic(true);
     try {
-      const res = await fetch("/api/public-rooms");
+      const res = await fetch(`/api/public-rooms?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("public rooms request failed");
       const data = await res.json();
       setPublicCases(Array.isArray(data?.rooms) ? data.rooms : []);
     } catch {

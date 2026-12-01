@@ -5,6 +5,7 @@ import { Logo, Panel, Avatar, PhaseBadge, Chip } from "./ui.jsx";
 import { categoryMeta } from "../constants.js";
 import { CATEGORIES } from "../constants.js";
 import EmoteBar from "./EmoteBar.jsx";
+import GameHud from "./GameHud.jsx";
 
 export default function VotePhase() {
   const { room, role, playerId, isHost, actions } = useGame();
@@ -81,6 +82,8 @@ export default function VotePhase() {
         <Logo small />
         <PhaseBadge phase={room.phase} round={room.round} />
       </div>
+
+      <GameHud room={room} playerId={playerId} />
 
       {isVotePhase && (
         waitingNextRound ? (

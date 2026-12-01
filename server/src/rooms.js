@@ -39,7 +39,7 @@ export const PHASES = {
 
 export const MODES = { DIFFERENT: "different", NOWORD: "noword" };
 
-const MAX_PLAYERS = 15;
+const MAX_PLAYERS = 20;
 const MIN_PLAYERS = 3;
 const MAX_IMPOSTERS = 3;
 

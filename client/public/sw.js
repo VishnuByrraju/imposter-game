@@ -1,7 +1,7 @@
 // Lightweight service worker: app-shell caching for installable PWA + basic
 // offline fallback. Real-time gameplay still needs the network (socket.io),
 // so socket traffic is never cached.
-const CACHE = "imposter-v1";
+const CACHE = "imposter-v2";
 const APP_SHELL = ["/", "/index.html", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -30,7 +30,8 @@ self.addEventListener("fetch", (event) => {
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
-    url.pathname.startsWith("/socket.io")
+    url.pathname.startsWith("/socket.io") ||
+    url.pathname.startsWith("/api")
   ) {
     return;
   }
