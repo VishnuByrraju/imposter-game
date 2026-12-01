@@ -1,13 +1,16 @@
 {
   "name": "imposter-game",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Real-time multiplayer imposter word game with advanced UI",
+  "description": "Production-ready real-time Guess the Imposter multiplayer game",
+  "workspaces": [
+    "server",
+    "client"
+  ],
   "scripts": {
-    "postinstall": "npm --prefix server install && npm --prefix client install",
-    "dev": "concurrently -n server,client -c magenta,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
-    "build": "npm --prefix client run build",
-    "start": "npm --prefix server start"
+    "dev": "concurrently -k -n server,client \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client && npm run build -w server",
+    "start": "npm run start -w server"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
