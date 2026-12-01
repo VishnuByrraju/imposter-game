@@ -120,7 +120,7 @@ export default function CluePhase() {
           <div className="mb-3 flex items-center justify-between">
             <span className="label">Statements</span>
             <span className="mono text-xs text-ink-faint">
-               {clues.length} / {orderedPlayers.length}
+              {clues.length} / {orderedPlayers.length}
             </span>
           </div>
 

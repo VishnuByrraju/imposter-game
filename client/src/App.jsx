@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, createContext, useContext, Component } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { socket, getPlayerId, getSavedName, saveName, emit, saveRoom, clearSavedRoom, getSavedRoom } from "./socket.js";
 import Home from "./components/Home.jsx";
 import WaitingRoom from "./components/WaitingRoom.jsx";
@@ -326,24 +326,21 @@ export default function App() {
       <EmoteLayer emotes={emotes} players={room?.players} />
 
       <main className="relative mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-6 pb-24 sm:px-6 sm:pb-6">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={screen}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="flex flex-1 flex-col"
+        <motion.div
+          key={`${screen}:${room?.phase || "none"}:${room?.round || 0}`}
+          initial={{ opacity: 0.95 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.14 }}
+          className="flex flex-1 flex-col"
+        >
+          <ScreenBoundary
+            resetKey={`${screen}:${room?.phase || "none"}:${room?.round || 0}`}
+            onRetry={actions.sync}
+            onLeave={actions.leave}
           >
-            <ScreenBoundary
-              resetKey={`${screen}:${room?.phase || "none"}:${room?.round || 0}`}
-              onRetry={actions.sync}
-              onLeave={actions.leave}
-            >
-              {renderScreen()}
-            </ScreenBoundary>
-          </motion.div>
-        </AnimatePresence>
+            {renderScreen()}
+          </ScreenBoundary>
+        </motion.div>
       </main>
     </GameCtx.Provider>
   );

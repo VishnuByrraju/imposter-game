@@ -9,40 +9,26 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   </React.StrictMode>
 );
 
-// Register the service worker (PWA install + offline shell) in production.
+// Reliability-first boot: remove legacy service workers/caches so gameplay
+// never gets stuck on stale bundles during round transitions.
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    let refreshing = false;
+    (async () => {
+      try {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      } catch {}
 
-    navigator.serviceWorker
-      .register("/sw.js")
-      .then((reg) => {
-        const promoteWaiting = () => {
-          if (reg.waiting) {
-            reg.waiting.postMessage({ type: "SKIP_WAITING" });
-          }
-        };
-
-        promoteWaiting();
-        reg.update().catch(() => {});
-        setInterval(() => reg.update().catch(() => {}), 60_000);
-
-        reg.addEventListener("updatefound", () => {
-          const sw = reg.installing;
-          if (!sw) return;
-          sw.addEventListener("statechange", () => {
-            if (sw.state === "installed" && navigator.serviceWorker.controller) {
-              promoteWaiting();
-            }
-          });
-        });
-      })
-      .catch(() => {});
-
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload();
-    });
+      try {
+        if (window.caches) {
+          const keys = await caches.keys();
+          await Promise.all(
+            keys
+              .filter((k) => k.startsWith("imposter-"))
+              .map((k) => caches.delete(k))
+          );
+        }
+      } catch {}
+    })();
   });
 }
