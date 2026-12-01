@@ -12,8 +12,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4000"
+      ROOM_STORE_FILE: /data/rooms.json
+      ROOM_TTL_SECONDS: "28800"
       # Restrict socket.io CORS in production, e.g. https://your-domain.com
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-*}
+    volumes:
+      - room-data:/data
     healthcheck:
       test:
         - CMD
@@ -24,3 +28,6 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+
+volumes:
+  room-data:

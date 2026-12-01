@@ -76,8 +76,11 @@ export function Avatar({ emoji, size = 44, tone, dim, corner }) {
 
 const PHASE_MAP = {
   lobby: { t: "Briefing", tone: "text-ink-dim", dot: "bg-ink-dim" },
+  role: { t: "Role Reveal", tone: "text-gold", dot: "bg-gold" },
   clue: { t: "Interrogation", tone: "text-gold", dot: "bg-gold" },
+  discussion: { t: "Discussion", tone: "text-gold", dot: "bg-gold" },
   vote: { t: "The Vote", tone: "text-danger", dot: "bg-danger" },
+  last_guess: { t: "Last Guess", tone: "text-danger", dot: "bg-danger" },
   reveal: { t: "Case Closed", tone: "text-safe", dot: "bg-safe" },
 };
 

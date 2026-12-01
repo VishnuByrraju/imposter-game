@@ -35,7 +35,8 @@ export default function App() {
   useEffect(() => {
     // Try to restore our seat after a refresh or a dropped connection.
     const attemptRejoin = async () => {
-      const code = getSavedRoom();
+      const linkCode = new URLSearchParams(window.location.search).get("room") || "";
+      const code = getSavedRoom() || linkCode.toUpperCase();
       if (!code) return;
       const res = await emit("room:join", {
         code,
@@ -45,8 +46,13 @@ export default function App() {
       if (res.error) {
         // Room is gone (e.g. everyone left) — forget the stale code.
         clearSavedRoom();
+        if (linkCode) {
+          window.history.replaceState({}, "", window.location.pathname);
+        }
         setRoom(null);
         setRole(null);
+      } else {
+        window.history.replaceState({}, "", `${window.location.pathname}?room=${code}`);
       }
       setRestoring(false);
     };
@@ -114,7 +120,10 @@ export default function App() {
       const res = await emit("room:create", { name: name.trim(), playerId });
       setBusy(false);
       if (res.error) pushToast(res.error, "error");
-      else saveRoom(res.code);
+      else {
+        saveRoom(res.code);
+        window.history.replaceState({}, "", `${window.location.pathname}?room=${res.code}`);
+      }
     },
     async join(code) {
       if (busy) return;
@@ -129,7 +138,10 @@ export default function App() {
       });
       setBusy(false);
       if (res.error) pushToast(res.error, "error");
-      else saveRoom(res.code);
+      else {
+        saveRoom(res.code);
+        window.history.replaceState({}, "", `${window.location.pathname}?room=${res.code}`);
+      }
     },
     async start() {
       const res = await emit("game:start");
@@ -141,6 +153,34 @@ export default function App() {
     },
     async vote(targetId) {
       const res = await emit("game:vote", { targetId });
+      if (res.error) pushToast(res.error, "error");
+    },
+    async roleReady() {
+      const res = await emit("game:roleReady");
+      if (res.error) pushToast(res.error, "error");
+    },
+    async discussionPause() {
+      const res = await emit("game:discussionPause");
+      if (res.error) pushToast(res.error, "error");
+    },
+    async discussionResume() {
+      const res = await emit("game:discussionResume");
+      if (res.error) pushToast(res.error, "error");
+    },
+    async discussionAddTime(seconds = 30) {
+      const res = await emit("game:discussionAddTime", { seconds });
+      if (res.error) pushToast(res.error, "error");
+    },
+    async lastGuess(guess) {
+      const res = await emit("game:lastGuess", { guess });
+      if (res.error) pushToast(res.error, "error");
+    },
+    async resetScores() {
+      const res = await emit("game:resetScores");
+      if (res.error) pushToast(res.error, "error");
+    },
+    async lockRoom(locked) {
+      const res = await emit("room:lock", { locked });
       if (res.error) pushToast(res.error, "error");
     },
     async next() {
@@ -169,6 +209,7 @@ export default function App() {
     leave() {
       socket.emit("room:leave");
       clearSavedRoom();
+      window.history.replaceState({}, "", window.location.pathname);
       setRoom(null);
       setRole(null);
     },
@@ -189,7 +230,14 @@ export default function App() {
     busy,
   };
 
-  const screen = restoring && !room ? "restoring" : !room ? "home" : room.phase;
+  const phaseToScreen = (phase) => {
+    if (phase === "role" || phase === "clue" || phase === "discussion") return "clue";
+    if (phase === "vote" || phase === "last_guess") return "vote";
+    if (phase === "reveal") return "reveal";
+    return "lobby";
+  };
+
+  const screen = restoring && !room ? "restoring" : !room ? "home" : phaseToScreen(room.phase);
 
   return (
     <GameCtx.Provider value={ctx}>

@@ -42,7 +42,7 @@ export default function RevealPhase() {
 
   if (!result) return null;
 
-  const crewWon = result.caught;
+  const crewWon = result.winner ? result.winner === "CREW" : result.caught;
   const youWon = crewWon ? !iAmImposter : iAmImposter;
   const verdict = crewWon ? "CAUGHT" : result.tie ? "STALEMATE" : "ESCAPED";
   const verdictTone = crewWon ? "#38d996" : "#ff4d4d";
@@ -100,6 +100,11 @@ export default function RevealPhase() {
           ) : (
             <span className="mono border border-danger/40 px-2.5 py-1 text-xs text-danger">
               imposter had no word
+            </span>
+          )}
+          {result.lastGuess && (
+            <span className="mono border border-danger/40 px-2.5 py-1 text-xs text-danger">
+              last guess · {result.lastGuess.guess || "(none)"} {result.lastGuess.success ? "✓" : "✕"}
             </span>
           )}
         </div>
@@ -194,7 +199,14 @@ export default function RevealPhase() {
             <button className="btn-ghost sm:w-40" onClick={actions.toLobby}>
               Close case
             </button>
-            <button className="btn-primary flex-1 text-lg" onClick={actions.next}>
+            <button className="btn-ghost sm:w-40" onClick={actions.resetScores}>
+              Reset scores
+            </button>
+            <button
+              className="btn-primary flex-1 text-lg"
+              onClick={actions.next}
+              disabled={room.matchOver}
+            >
               Next round
             </button>
           </>

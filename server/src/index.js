@@ -12,15 +12,24 @@ import {
   makePlayer,
   MAX_PLAYERS,
   PHASES,
+  MIN_PLAYERS,
+  listPublicRooms,
+  listRooms,
+  saveRooms,
 } from "./rooms.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = process.env.PORT || 4000;
+const PORT = Number(process.env.PORT || 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || true; // reflect origin in dev
 
 const app = express();
 app.use(cors());
+app.use(express.json({ limit: "1mb" }));
 app.get("/health", (_req, res) => res.json({ ok: true }));
+
+app.get("/api/public-rooms", (_req, res) => {
+  res.json({ rooms: listPublicRooms(40) });
+});
 
 // Serve the built client (npm run build) in production, if present.
 const clientDist = path.resolve(__dirname, "../../client/dist");
@@ -32,9 +41,28 @@ if (fs.existsSync(clientDist)) {
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: CLIENT_ORIGIN, methods: ["GET", "POST"] },
+  transports: ["websocket", "polling"],
+  pingTimeout: 25000,
+  pingInterval: 10000,
 });
 
-const AVATARS = ["🦊", "🐼", "🐸", "🦁", "🐵", "🐙", "🦉", "🐯", "🐨", "🦄", "🐷", "🐢"];
+const AVATARS = [
+  "🦊",
+  "🐼",
+  "🐸",
+  "🦁",
+  "🐵",
+  "🐙",
+  "🦉",
+  "🐯",
+  "🐨",
+  "🦄",
+  "🐷",
+  "🐢",
+  "🐧",
+  "🐺",
+  "🐝",
+];
 
 function pickAvatar(room) {
   const used = new Set(room.playerList.map((p) => p.avatar));
@@ -45,15 +73,18 @@ function pickAvatar(room) {
 
 /** Broadcast public state + deliver private roles to each connected player. */
 function sync(room) {
+  if (!room) return;
   const state = room.publicState();
   io.to(room.code).emit("room:state", state);
-  if (room.phase !== PHASES.LOBBY) {
-    for (const p of room.playerList) {
-      if (p.socketId) {
-        io.to(p.socketId).emit("room:role", room.roleFor(p.id));
-      }
-    }
+
+  for (const p of room.playerList) {
+    if (!p.socketId) continue;
+    io.to(p.socketId).emit("room:role", room.roleFor(p.id));
   }
+}
+
+function cleanName(value) {
+  return String(value || "").trim().slice(0, 16);
 }
 
 io.on("connection", (socket) => {
@@ -70,16 +101,25 @@ io.on("connection", (socket) => {
     socket.data.playerId = player.id;
     player.socketId = socket.id;
     player.connected = true;
+    player.isActive = true;
+    player.disconnectedAt = null;
     socket.join(room.code);
+    room.touch();
+    saveRooms();
   }
 
-  socket.on("room:create", ({ name, playerId }, cb) => {
-    const cleanName = String(name || "").trim().slice(0, 16);
-    if (!cleanName) return cb?.({ error: "Please enter a name." });
+  socket.on("room:create", ({ name, playerId, publicRoom }, cb) => {
+    const clean = cleanName(name);
+    if (!clean) return cb?.({ error: "Please enter a name." });
+
     const room = createRoom();
-    const player = makePlayer(playerId, cleanName, pickAvatar(room));
+    if (publicRoom !== undefined) room.settings.publicRoom = !!publicRoom;
+
+    const id = String(playerId || "").trim() || `p_${Math.random().toString(36).slice(2, 10)}`;
+    const player = makePlayer(id, clean, pickAvatar(room));
     room.addPlayer(player);
     attach(room, player);
+
     cb?.({ ok: true, code: room.code });
     sync(room);
   });
@@ -88,25 +128,51 @@ io.on("connection", (socket) => {
     const room = getRoom(code);
     if (!room) return cb?.({ error: "Room not found." });
 
-    const existing = room.players.get(playerId);
-    if (existing) {
-      // Reconnect / rejoin same identity.
-      existing.name = String(name || existing.name).trim().slice(0, 16) || existing.name;
-      attach(room, existing);
+    const clean = cleanName(name);
+    if (!clean) return cb?.({ error: "Please enter a name." });
+
+    // 1) Strongest: reconnect by same playerId
+    const byId = room.players.get(String(playerId || ""));
+    if (byId && !byId.kicked) {
+      room.upsertRejoin(byId, { socketId: socket.id, name: clean });
+      attach(room, byId);
       cb?.({ ok: true, code: room.code });
       return sync(room);
     }
 
-    if (room.phase !== PHASES.LOBBY)
-      return cb?.({ error: "Game already in progress." });
-    if (room.players.size >= MAX_PLAYERS)
-      return cb?.({ error: "Room is full." });
+    // 2) Fallback: reconnect by same name (case-insensitive)
+    const byName = room.findReconnectByName(clean);
+    if (byName && !byName.kicked) {
+      if (byName.connected && byName.socketId && byName.socketId !== socket.id) {
+        const old = io.sockets.sockets.get(byName.socketId);
+        if (old) {
+          io.to(old.id).emit("room:kicked", { reason: "reconnected_elsewhere" });
+          old.leave(room.code);
+          old.data.roomCode = null;
+          old.data.playerId = null;
+        }
+      }
+      room.upsertRejoin(byName, { socketId: socket.id, name: clean });
+      attach(room, byName);
+      cb?.({ ok: true, code: room.code });
+      return sync(room);
+    }
 
-    const cleanName = String(name || "").trim().slice(0, 16);
-    if (!cleanName) return cb?.({ error: "Please enter a name." });
-    const player = makePlayer(playerId, cleanName, pickAvatar(room));
+    if (room.settings.roomLocked || room.phase !== PHASES.LOBBY) {
+      return cb?.({ error: "Room is locked or game already in progress." });
+    }
+
+    const activeCount = room.activePlayers().length;
+    const cap = Math.min(MAX_PLAYERS, room.settings.maxPlayers || MAX_PLAYERS);
+    if (activeCount >= cap) {
+      return cb?.({ error: "Room is full." });
+    }
+
+    const id = String(playerId || "").trim() || `p_${Math.random().toString(36).slice(2, 10)}`;
+    const player = makePlayer(id, clean, pickAvatar(room));
     room.addPlayer(player);
     attach(room, player);
+
     cb?.({ ok: true, code: room.code });
     sync(room);
   });
@@ -114,35 +180,64 @@ io.on("connection", (socket) => {
   socket.on("game:start", (_p, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });
-    if (room.hostId !== socket.data.playerId)
-      return cb?.({ error: "Only the host can start." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can start." });
+
+    const connectedCount = room.activeConnectedPlayers().length;
+    if (connectedCount < MIN_PLAYERS) {
+      return cb?.({ error: `Need at least ${MIN_PLAYERS} connected players.` });
+    }
+
+    room.settings.roomLocked = true;
     const res = room.startRound();
     if (res.error) return cb?.(res);
+
     cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("game:roleReady", (_p, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    const res = room.markRoleReady(socket.data.playerId);
+    if (res.error) return cb?.(res);
+    cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
   socket.on("room:settings", (settings, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });
-    if (room.hostId !== socket.data.playerId)
-      return cb?.({ error: "Only the host can change settings." });
-    if (room.phase !== "lobby")
-      return cb?.({ error: "Settings can only change in the lobby." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can change settings." });
+    if (room.phase !== PHASES.LOBBY) return cb?.({ error: "Settings can only change in the lobby." });
+
     room.updateSettings(settings || {});
     cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("room:lock", ({ locked }, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can lock room." });
+    room.settings.roomLocked = !!locked;
+    room.touch();
+    cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
   socket.on("room:kick", ({ playerId }, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });
-    if (room.hostId !== socket.data.playerId)
-      return cb?.({ error: "Only the host can kick players." });
-    if (playerId === socket.data.playerId)
-      return cb?.({ error: "You can't kick yourself." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can kick players." });
+    if (playerId === socket.data.playerId) return cb?.({ error: "You can't kick yourself." });
+
     const target = room.players.get(playerId);
     if (!target) return cb?.({ error: "Player not found." });
+
     if (target.socketId) {
       io.to(target.socketId).emit("room:kicked");
       const s = io.sockets.sockets.get(target.socketId);
@@ -152,13 +247,17 @@ io.on("connection", (socket) => {
         s.data.playerId = null;
       }
     }
+
+    target.kicked = true;
     room.removePlayer(playerId);
+
     if (room.players.size === 0) {
       deleteRoom(room.code);
     } else {
-      room.checkProgressAfterAbsence();
       sync(room);
     }
+
+    saveRooms();
     cb?.({ ok: true });
   });
 
@@ -167,7 +266,39 @@ io.on("connection", (socket) => {
     if (!room) return cb?.({ error: "Not in a room." });
     const res = room.skipCurrentTurn(socket.data.playerId);
     if (res.error) return cb?.(res);
+
     cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("game:discussionPause", (_p, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    const res = room.pauseDiscussion(socket.data.playerId);
+    if (res.error) return cb?.(res);
+    cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("game:discussionResume", (_p, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    const res = room.resumeDiscussion(socket.data.playerId);
+    if (res.error) return cb?.(res);
+    cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("game:discussionAddTime", ({ seconds }, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    const res = room.addDiscussionTime(socket.data.playerId, Number(seconds || 30));
+    if (res.error) return cb?.(res);
+    cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
@@ -176,11 +307,13 @@ io.on("connection", (socket) => {
     if (!room) return cb?.({ error: "Not in a room." });
     const allowed = ["👍", "😂", "🤔", "😱", "🔥", "❤️", "🤨", "🎉"];
     if (!allowed.includes(emote)) return cb?.({ error: "Unknown emote." });
+
     io.to(room.code).emit("room:emote", {
       playerId: socket.data.playerId,
       emote,
       at: Date.now(),
     });
+
     cb?.({ ok: true });
   });
 
@@ -189,7 +322,9 @@ io.on("connection", (socket) => {
     if (!room) return cb?.({ error: "Not in a room." });
     const res = room.submitClue(socket.data.playerId, text);
     if (res.error) return cb?.(res);
+
     cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
@@ -198,61 +333,121 @@ io.on("connection", (socket) => {
     if (!room) return cb?.({ error: "Not in a room." });
     const res = room.submitVote(socket.data.playerId, targetId);
     if (res.error) return cb?.(res);
+
     cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("game:lastGuess", ({ guess }, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    const res = room.submitLastGuess(socket.data.playerId, guess);
+    if (res.error) return cb?.(res);
+
+    cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
   socket.on("game:next", (_p, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });
-    if (room.hostId !== socket.data.playerId)
-      return cb?.({ error: "Only the host can continue." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can continue." });
+
     const res = room.startRound();
     if (res.error) return cb?.(res);
+
     cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
   socket.on("game:lobby", (_p, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });
-    if (room.hostId !== socket.data.playerId)
-      return cb?.({ error: "Only the host can do that." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can do that." });
+
     room.backToLobby();
     cb?.({ ok: true });
+    saveRooms();
+    sync(room);
+  });
+
+  socket.on("game:resetScores", (_p, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can reset scores." });
+
+    room.resetScores();
+    cb?.({ ok: true });
+    saveRooms();
     sync(room);
   });
 
   socket.on("room:leave", () => {
     const room = currentRoom();
     if (!room) return;
+
     room.removePlayer(socket.data.playerId);
     socket.leave(room.code);
     socket.data.roomCode = null;
     socket.data.playerId = null;
+
     if (room.players.size === 0) {
       deleteRoom(room.code);
     } else {
-      room.checkProgressAfterAbsence();
       sync(room);
     }
+
+    saveRooms();
   });
 
   socket.on("disconnect", () => {
     const room = currentRoom();
     if (!room) return;
-    room.markDisconnected(socket.data.playerId);
 
-    // If nobody is connected, clean up after a grace period.
+    room.markDisconnected(socket.data.playerId);
+    room._reassignHostIfNeeded();
+
     if (room.activePlayers().length === 0) {
       setTimeout(() => {
         const r = getRoom(room.code);
-        if (r && r.activePlayers().length === 0) deleteRoom(room.code);
-      }, 60_000);
+        if (r && r.activePlayers().length === 0) {
+          deleteRoom(room.code);
+          saveRooms();
+        }
+      }, 120_000);
     }
+
+    saveRooms();
     sync(room);
   });
 });
+
+// Timer/maintenance loop: handles phase transitions, timer expiry, grace periods.
+setInterval(() => {
+  let changed = false;
+
+  for (const room of listRooms()) {
+    const before = `${room.phase}:${room.updatedAt}`;
+    room.tick();
+
+    if (room.players.size === 0 || room.activePlayers().length === 0) {
+      deleteRoom(room.code);
+      changed = true;
+      continue;
+    }
+
+    const after = `${room.phase}:${room.updatedAt}`;
+    if (before !== after) {
+      changed = true;
+      sync(room);
+    }
+  }
+
+  if (changed) saveRooms();
+}, 1000);
 
 server.listen(PORT, () => {
   console.log(`⚡ Imposter server listening on http://localhost:${PORT}`);

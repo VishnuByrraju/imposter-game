@@ -64,7 +64,7 @@ export default function Home() {
               className="input mono text-center text-2xl font-bold uppercase tracking-[0.5em]"
               placeholder="•••••"
               value={code}
-              maxLength={5}
+              maxLength={6}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               onKeyDown={(e) => e.key === "Enter" && actions.join(code)}
             />

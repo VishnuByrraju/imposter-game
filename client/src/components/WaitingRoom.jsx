@@ -8,15 +8,15 @@ export default function WaitingRoom() {
   const { room, isHost, playerId, actions, pushToast } = useGame();
   const [copied, setCopied] = useState(false);
   const players = room.players;
-  const connectedCount = players.filter((p) => p.connected).length;
+  const connectedCount = players.filter((p) => p.connected && p.isActive !== false).length;
   const canStart = connectedCount >= 3;
   const s = room.settings;
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(room.code);
+      await navigator.clipboard.writeText(`${window.location.origin}?room=${room.code}`);
       setCopied(true);
-      pushToast("Case code copied", "success");
+      pushToast("Invite link copied", "success");
       setTimeout(() => setCopied(false), 1500);
     } catch {
       pushToast("Couldn't copy", "error");
@@ -40,7 +40,7 @@ export default function WaitingRoom() {
               {room.code}
             </div>
             <div className="label mt-2 group-hover:text-ink-dim">
-              {copied ? "✓ copied to clipboard" : "tap to copy · share with players"}
+              {copied ? "✓ link copied" : "tap to copy invite link"}
             </div>
           </button>
         </div>
@@ -50,6 +50,14 @@ export default function WaitingRoom() {
             <span className="text-ink-faint">/{room.maxPlayers}</span>
           </div>
           <div className="label mt-1">{canStart ? "ready" : "min 3"}</div>
+          {isHost && (
+            <button
+              onClick={() => actions.lockRoom(!s.roomLocked)}
+              className="mt-2 border border-line px-2 py-1 text-[10px] uppercase tracking-[0.2em] text-ink-dim hover:text-ink"
+            >
+              {s.roomLocked ? "room locked" : "room open"}
+            </button>
+          )}
         </div>
       </Panel>
 
@@ -77,10 +85,16 @@ export default function WaitingRoom() {
               <Avatar emoji={p.avatar} dim={!p.connected} corner={p.isHost ? "★" : null} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{p.name}</div>
-                <div className="label !tracking-[0.15em]">
-                  {p.isHost ? "case officer" : p.connected ? "present" : "away"}
+                  <div className="label !tracking-[0.15em]">
+                    {p.isHost
+                      ? "case officer"
+                      : p.isActive === false
+                      ? "inactive"
+                      : p.connected
+                      ? "present"
+                      : "reconnecting"}
+                  </div>
                 </div>
-              </div>
               {isHost && p.id !== playerId && (
                 <button
                   onClick={() => actions.kick(p.id)}
@@ -212,6 +226,21 @@ function Settings({ s, isHost, set, maxImposters }) {
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">
+        {/* Max players */}
+        <div className="border border-line bg-panel-2 p-3">
+          <div className="label mb-2">Player limit</div>
+          <div className="flex items-center gap-3">
+            <Stepper
+              value={s.maxPlayers || 10}
+              min={3}
+              max={15}
+              disabled={!isHost}
+              onChange={(v) => set({ maxPlayers: v })}
+            />
+            <span className="label">3-15</span>
+          </div>
+        </div>
+
         {/* Imposter count */}
         <div className="border border-line bg-panel-2 p-3">
           <div className="label mb-2">Imposters</div>
@@ -241,18 +270,114 @@ function Settings({ s, isHost, set, maxImposters }) {
           </div>
           <Toggle on={s.revealCategory} />
         </button>
+
+        {/* Discussion timer */}
+        <div className="border border-line bg-panel-2 p-3">
+          <div className="label mb-2">Discussion timer</div>
+          <div className="flex items-center gap-3">
+            <Stepper
+              value={Math.round((s.discussionTimerSec || 120) / 30) * 30}
+              min={60}
+              max={300}
+              disabled={!isHost}
+              onChange={(v) => set({ discussionTimerSec: v })}
+              step={30}
+            />
+            <span className="label">sec</span>
+          </div>
+        </div>
+
+        {/* Voting timer */}
+        <div className="border border-line bg-panel-2 p-3">
+          <div className="label mb-2">Voting timer</div>
+          <div className="flex items-center gap-3">
+            <Stepper
+              value={Math.round((s.votingTimerSec || 45) / 5) * 5}
+              min={30}
+              max={90}
+              disabled={!isHost}
+              onChange={(v) => set({ votingTimerSec: v })}
+              step={5}
+            />
+            <span className="label">sec</span>
+          </div>
+        </div>
+
+        {/* Last Guess */}
+        <button
+          disabled={!isHost}
+          onClick={() => set({ enableLastGuess: !s.enableLastGuess })}
+          className={`flex items-center justify-between border p-3 text-left transition ${
+            s.enableLastGuess ? "border-danger/50 bg-danger/5" : "border-line bg-panel-2"
+          } ${!isHost && "cursor-default"}`}
+        >
+          <div>
+            <div className="label">Imposter last guess</div>
+            <div className="mt-1 text-sm text-ink-dim">Steal win with correct word guess</div>
+          </div>
+          <Toggle on={!!s.enableLastGuess} />
+        </button>
+
+        {/* Decoy word mode */}
+        <button
+          disabled={!isHost}
+          onClick={() => set({ decoyWordMode: !s.decoyWordMode })}
+          className={`flex items-center justify-between border p-3 text-left transition ${
+            s.decoyWordMode ? "border-gold/50 bg-gold/5" : "border-line bg-panel-2"
+          } ${!isHost && "cursor-default"}`}
+        >
+          <div>
+            <div className="label">Decoy word mode</div>
+            <div className="mt-1 text-sm text-ink-dim">Imposter gets related word</div>
+          </div>
+          <Toggle on={!!s.decoyWordMode} />
+        </button>
       </div>
+
+      {/* Custom word mode */}
+      <button
+        disabled={!isHost}
+        onClick={() => set({ customWordMode: !s.customWordMode })}
+        className={`mt-4 flex w-full items-center justify-between border p-3 text-left transition ${
+          s.customWordMode ? "border-gold/50 bg-gold/5" : "border-line bg-panel-2"
+        } ${!isHost && "cursor-default"}`}
+      >
+        <div>
+          <div className="font-semibold">Custom word mode</div>
+          <div className="text-xs text-ink-dim">Host defines secret word + category</div>
+        </div>
+        <Toggle on={!!s.customWordMode} />
+      </button>
+
+      {s.customWordMode && (
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <input
+            className="input"
+            placeholder="Custom category"
+            disabled={!isHost}
+            value={s.customCategory || ""}
+            onChange={(e) => set({ customCategory: e.target.value })}
+          />
+          <input
+            className="input"
+            placeholder="Secret word"
+            disabled={!isHost}
+            value={s.customWord || ""}
+            onChange={(e) => set({ customWord: e.target.value })}
+          />
+        </div>
+      )}
     </Panel>
   );
 }
 
-function Stepper({ value, min, max, onChange, disabled }) {
+function Stepper({ value, min, max, onChange, disabled, step = 1 }) {
   const clamp = (v) => Math.min(max, Math.max(min, v));
   return (
     <div className="flex items-center gap-2">
       <button
         disabled={disabled || value <= min}
-        onClick={() => onChange(clamp(value - 1))}
+        onClick={() => onChange(clamp(value - step))}
         className="grid h-9 w-9 place-items-center border border-line text-lg font-bold text-ink-dim disabled:opacity-30 hover:border-ink-faint"
       >
         −
@@ -260,7 +385,7 @@ function Stepper({ value, min, max, onChange, disabled }) {
       <span className="w-8 text-center font-display text-3xl">{value}</span>
       <button
         disabled={disabled || value >= max}
-        onClick={() => onChange(clamp(value + 1))}
+        onClick={() => onChange(clamp(value + step))}
         className="grid h-9 w-9 place-items-center border border-line text-lg font-bold text-ink-dim disabled:opacity-30 hover:border-ink-faint"
       >
         +

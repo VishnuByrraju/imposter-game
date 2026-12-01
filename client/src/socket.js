@@ -7,6 +7,11 @@ const URL = import.meta.env.VITE_SERVER_URL || undefined;
 export const socket = io(URL, {
   autoConnect: true,
   transports: ["websocket", "polling"],
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 500,
+  reconnectionDelayMax: 6000,
+  timeout: 10000,
 });
 
 // Persistent identity so a player can reconnect / rejoin the same seat.
