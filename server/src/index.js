@@ -22,6 +22,12 @@ import { generateCustomCategoryPool } from "./words.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || true; // reflect origin in dev
+const DEBUG_RUNTIME = process.env.DEBUG_RUNTIME !== "false";
+
+function dlog(...args) {
+  if (!DEBUG_RUNTIME) return;
+  console.log("[runtime][server]", ...args);
+}
 
 const app = express();
 app.use(cors());
@@ -76,6 +82,7 @@ function pickAvatar(room) {
 function sync(room) {
   if (!room) return;
   const state = room.publicState();
+  dlog(`sync room=${room.code} phase=${room.phase} players=${state.players.length}`);
   io.to(room.code).emit("room:state", state);
 
   for (const p of room.playerList) {
@@ -122,6 +129,7 @@ io.on("connection", (socket) => {
     attach(room, player);
 
     cb?.({ ok: true, code: room.code });
+    dlog(`room:create code=${room.code} host=${player.id} name=${player.name}`);
     sync(room);
   });
 
@@ -138,6 +146,7 @@ io.on("connection", (socket) => {
       room.upsertRejoin(byId, { socketId: socket.id, name: clean });
       attach(room, byId);
       cb?.({ ok: true, code: room.code });
+      dlog(`room:join reconnect-by-id code=${room.code} player=${byId.id}`);
       return sync(room);
     }
 
@@ -156,6 +165,7 @@ io.on("connection", (socket) => {
       room.upsertRejoin(byName, { socketId: socket.id, name: clean });
       attach(room, byName);
       cb?.({ ok: true, code: room.code });
+      dlog(`room:join reconnect-by-name code=${room.code} player=${byName.id}`);
       return sync(room);
     }
 
@@ -175,6 +185,7 @@ io.on("connection", (socket) => {
     attach(room, player);
 
     cb?.({ ok: true, code: room.code });
+    dlog(`room:join fresh code=${room.code} player=${player.id} name=${player.name}`);
     sync(room);
   });
 
@@ -193,6 +204,7 @@ io.on("connection", (socket) => {
     if (res.error) return cb?.(res);
 
     cb?.({ ok: true });
+    dlog(`game:start code=${room.code} round=${room.round}`);
     saveRooms();
     sync(room);
   });
@@ -234,11 +246,13 @@ io.on("connection", (socket) => {
       if (!label) return cb?.({ error: "Custom category name cannot be empty." });
 
       const pool = await generateCustomCategoryPool(label, 24);
+      dlog(`room:settings addCustomCategory label="${label}" poolSize=${pool.length}`);
       const addRes = room.addCustomCategory(label, pool);
       if (addRes.error) return cb?.(addRes);
     }
 
     room.updateSettings(payload);
+    dlog(`room:settings code=${room.code} keys=${Object.keys(payload).join(",")}`);
     cb?.({ ok: true });
     saveRooms();
     sync(room);
@@ -250,6 +264,7 @@ io.on("connection", (socket) => {
     if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can lock room." });
     room.settings.roomLocked = !!locked;
     room.touch();
+    dlog(`room:lock code=${room.code} locked=${!!locked}`);
     cb?.({ ok: true });
     saveRooms();
     sync(room);
@@ -276,6 +291,7 @@ io.on("connection", (socket) => {
 
     target.kicked = true;
     room.removePlayer(playerId);
+    dlog(`room:kick code=${room.code} target=${playerId}`);
 
     if (room.players.size === 0) {
       deleteRoom(room.code);
@@ -304,6 +320,7 @@ io.on("connection", (socket) => {
     const res = room.pauseDiscussion(socket.data.playerId);
     if (res.error) return cb?.(res);
     cb?.({ ok: true });
+    dlog(`discussion:pause code=${room.code}`);
     saveRooms();
     sync(room);
   });
@@ -314,6 +331,7 @@ io.on("connection", (socket) => {
     const res = room.resumeDiscussion(socket.data.playerId);
     if (res.error) return cb?.(res);
     cb?.({ ok: true });
+    dlog(`discussion:resume code=${room.code}`);
     saveRooms();
     sync(room);
   });
@@ -324,6 +342,7 @@ io.on("connection", (socket) => {
     const res = room.addDiscussionTime(socket.data.playerId, Number(seconds || 30));
     if (res.error) return cb?.(res);
     cb?.({ ok: true });
+    dlog(`discussion:addTime code=${room.code} seconds=${Number(seconds || 30)}`);
     saveRooms();
     sync(room);
   });
@@ -372,6 +391,7 @@ io.on("connection", (socket) => {
     if (res.error) return cb?.(res);
 
     cb?.({ ok: true });
+    dlog(`game:lastGuess code=${room.code} player=${socket.data.playerId}`);
     saveRooms();
     sync(room);
   });
@@ -385,6 +405,7 @@ io.on("connection", (socket) => {
     if (res.error) return cb?.(res);
 
     cb?.({ ok: true });
+    dlog(`game:next code=${room.code} round=${room.round}`);
     saveRooms();
     sync(room);
   });
@@ -396,6 +417,7 @@ io.on("connection", (socket) => {
 
     room.backToLobby();
     cb?.({ ok: true });
+    dlog(`game:lobby code=${room.code}`);
     saveRooms();
     sync(room);
   });
@@ -407,6 +429,7 @@ io.on("connection", (socket) => {
 
     room.resetScores();
     cb?.({ ok: true });
+    dlog(`game:resetScores code=${room.code}`);
     saveRooms();
     sync(room);
   });
@@ -416,6 +439,7 @@ io.on("connection", (socket) => {
     if (!room) return;
 
     room.removePlayer(socket.data.playerId);
+    dlog(`room:leave code=${room.code} player=${socket.data.playerId}`);
     socket.leave(room.code);
     socket.data.roomCode = null;
     socket.data.playerId = null;
@@ -435,6 +459,7 @@ io.on("connection", (socket) => {
 
     room.markDisconnected(socket.data.playerId);
     room._reassignHostIfNeeded();
+    dlog(`disconnect code=${room.code} player=${socket.data.playerId}`);
 
     if (room.activePlayers().length === 0) {
       setTimeout(() => {
@@ -468,6 +493,7 @@ setInterval(() => {
     const after = `${room.phase}:${room.updatedAt}`;
     if (before !== after) {
       changed = true;
+      dlog(`tick transition code=${room.code} phase=${room.phase} round=${room.round}`);
       sync(room);
     }
   }

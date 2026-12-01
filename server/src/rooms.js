@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS = {
   imposterCount: 1,
   revealCategory: false,
   voiceMode: true,
+  inPersonMode: false,
 
   // Extended functionality settings.
   maxPlayers: 10,
@@ -511,6 +512,7 @@ class Room {
 
     if (partial.revealCategory !== undefined) s.revealCategory = !!partial.revealCategory;
     if (partial.voiceMode !== undefined) s.voiceMode = !!partial.voiceMode;
+    if (partial.inPersonMode !== undefined) s.inPersonMode = !!partial.inPersonMode;
 
     if (partial.maxPlayers !== undefined) {
       s.maxPlayers = clamp(Number(partial.maxPlayers || s.maxPlayers), MIN_PLAYERS, MAX_PLAYERS);
@@ -709,7 +711,7 @@ class Room {
   }
 
   startClueOrDiscussion() {
-    if (!this.settings.clueSubmissionEnabled) {
+    if (this.settings.inPersonMode || !this.settings.clueSubmissionEnabled) {
       this.startDiscussion();
       return;
     }

@@ -147,6 +147,12 @@ export const CATEGORIES = [
 export const CATEGORY_IDS = CATEGORIES.filter((c) => c.id !== "random").map((c) => c.id);
 
 const ALL_WORDS = Object.values(WORD_BANK).flat();
+const DEBUG_RUNTIME = process.env.DEBUG_RUNTIME !== "false";
+
+function dlog(...args) {
+  if (!DEBUG_RUNTIME) return;
+  console.log("[runtime][words]", ...args);
+}
 
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -204,24 +210,49 @@ function parsePoolText(text) {
     .slice(0, 64);
 }
 
+function extractTextFromResponse(data) {
+  const c0 = data?.choices?.[0]?.message?.content;
+  if (typeof c0 === "string") return c0;
+  if (Array.isArray(c0)) {
+    return c0
+      .map((x) => {
+        if (typeof x === "string") return x;
+        if (x?.text) return String(x.text);
+        if (x?.content) return String(x.content);
+        return "";
+      })
+      .join("\n");
+  }
+  if (typeof data?.reply === "string") return data.reply;
+  if (typeof data?.output_text === "string") return data.output_text;
+  if (typeof data?.text === "string") return data.text;
+  return "";
+}
+
 export async function generateCustomCategoryPool(label, size = 24) {
   const fallback = sampleDistinct(ALL_WORDS, Math.max(12, size));
 
-  const key = process.env.MINIMAX_API_KEY;
-  if (!key) return fallback;
+  const key = process.env.MINIMAX_API_KEY || process.env.MINIMAX_GLOBAL_API_KEY;
+  if (!key) {
+    dlog(`No MiniMax key set; using fallback pool for "${label}"`);
+    return fallback;
+  }
 
   const url =
-    process.env.MINIMAX_API_URL || "https://api.minimax.chat/v1/text/chatcompletion_v2";
-  const model = process.env.MINIMAX_MODEL || "MiniMax-Text-01";
+    process.env.MINIMAX_API_URL || "https://api.minimax.io/v1/chat/completions";
+  const model = process.env.MINIMAX_MODEL || "MiniMax-M3.1-Flash";
+  const groupId = process.env.MINIMAX_GROUP_ID || "";
 
   const prompt = `Generate ${size} short party-game words for category: "${label}". Return only comma-separated words, no numbering.`;
 
   try {
+    dlog(`Requesting MiniMax pool for category "${label}" (model=${model})`);
     const res = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,
+        ...(groupId ? { "X-Group-Id": groupId } : {}),
       },
       body: JSON.stringify({
         model,
@@ -234,18 +265,22 @@ export async function generateCustomCategoryPool(label, size = 24) {
     });
 
     if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      dlog(`MiniMax request failed (${res.status}) for "${label}":`, body.slice(0, 300));
       return fallback;
     }
 
     const data = await res.json();
-    const content =
-      data?.choices?.[0]?.message?.content ||
-      data?.reply ||
-      data?.output_text ||
-      "";
+    const content = extractTextFromResponse(data);
     const pool = parsePoolText(content);
-    return pool.length >= 8 ? pool : fallback;
+    if (pool.length >= 8) {
+      dlog(`MiniMax pool generated for "${label}" with ${pool.length} items.`);
+      return pool;
+    }
+    dlog(`MiniMax returned too few items (${pool.length}) for "${label}"; using fallback.`);
+    return fallback;
   } catch {
+    dlog(`MiniMax request crashed for "${label}"; using fallback.`);
     return fallback;
   }
 }

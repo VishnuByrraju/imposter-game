@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useGame } from "../App.jsx";
 import { Logo, Panel } from "./ui.jsx";
@@ -8,6 +8,27 @@ export default function Home() {
   const { name, setName, actions, connected, busy } = useGame();
   const [code, setCode] = useState("");
   const [mode, setMode] = useState("menu"); // menu | join
+  const [publicCases, setPublicCases] = useState([]);
+  const [loadingPublic, setLoadingPublic] = useState(false);
+
+  const loadPublicCases = async () => {
+    setLoadingPublic(true);
+    try {
+      const res = await fetch("/api/public-rooms");
+      const data = await res.json();
+      setPublicCases(Array.isArray(data?.rooms) ? data.rooms : []);
+    } catch {
+      setPublicCases([]);
+    } finally {
+      setLoadingPublic(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPublicCases();
+    const t = setInterval(loadPublicCases, 10000);
+    return () => clearInterval(t);
+  }, []);
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-8 py-8">
@@ -80,6 +101,48 @@ export default function Home() {
                 {busy ? "Joining…" : "Join"}
               </button>
             </div>
+          </div>
+        )}
+      </Panel>
+
+      <Panel tab="Public Open Cases" tabTone="safe" className="w-full max-w-2xl">
+        <div className="mb-3 flex items-center justify-between">
+          <span className="label">Live rooms you can join now</span>
+          <button
+            className="btn-ghost !px-3 !py-1.5 !text-xs"
+            onClick={loadPublicCases}
+            disabled={loadingPublic}
+          >
+            {loadingPublic ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+
+        {publicCases.length === 0 ? (
+          <div className="border border-dashed border-line/60 p-4 text-sm text-ink-dim">
+            No public cases open right now.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {publicCases.map((r) => (
+              <div
+                key={r.code}
+                className="flex items-center justify-between gap-3 border border-line bg-panel-2 p-3"
+              >
+                <div>
+                  <div className="mono text-lg tracking-[0.12em]">{r.code}</div>
+                  <div className="label !tracking-[0.15em]">
+                    {r.connected}/{r.players} online · {r.players}/{r.maxPlayers} active · {r.phase}
+                  </div>
+                </div>
+                <button
+                  className="btn-primary !px-4 !py-2"
+                  disabled={!connected || busy}
+                  onClick={() => actions.join(r.code)}
+                >
+                  Join
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </Panel>

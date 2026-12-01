@@ -238,6 +238,46 @@ function Settings({ s, isHost, set, maxImposters }) {
         <Toggle on={s.voiceMode} />
       </button>
 
+      {/* In-person mode */}
+      <button
+        disabled={!isHost}
+        onClick={() => set({ inPersonMode: !s.inPersonMode })}
+        className={`mb-4 flex w-full items-center justify-between border p-3 text-left transition ${
+          s.inPersonMode ? "border-safe/50 bg-safe/5" : "border-line bg-panel-2"
+        } ${!isHost && "cursor-default"}`}
+      >
+        <div className="flex items-center gap-3">
+          <span className="text-xl">🧑‍🤝‍🧑</span>
+          <div>
+            <div className="font-semibold">In-person mode (no typed clues)</div>
+            <div className="text-xs text-ink-dim">
+              Skip clue typing; discuss physically
+            </div>
+          </div>
+        </div>
+        <Toggle on={!!s.inPersonMode} />
+      </button>
+
+      {/* Public room listing */}
+      <button
+        disabled={!isHost}
+        onClick={() => set({ publicRoom: !s.publicRoom })}
+        className={`mb-4 flex w-full items-center justify-between border p-3 text-left transition ${
+          s.publicRoom ? "border-safe/50 bg-safe/5" : "border-line bg-panel-2"
+        } ${!isHost && "cursor-default"}`}
+      >
+        <div className="flex items-center gap-3">
+          <span className="text-xl">🌐</span>
+          <div>
+            <div className="font-semibold">Public room listing</div>
+            <div className="text-xs text-ink-dim">
+              Show this open case on Home page public list
+            </div>
+          </div>
+        </div>
+        <Toggle on={!!s.publicRoom} />
+      </button>
+
       {/* Category */}
       <label className="label mb-2 block">Category</label>
       <div className="mb-4 flex flex-wrap gap-1.5">
