@@ -37,7 +37,10 @@ export default function App() {
     const attemptRejoin = async () => {
       const linkCode = new URLSearchParams(window.location.search).get("room") || "";
       const code = getSavedRoom() || linkCode.toUpperCase();
-      if (!code) return;
+      if (!code) {
+        setRestoring(false);
+        return;
+      }
       const res = await emit("room:join", {
         code,
         name: getSavedName(),
@@ -108,6 +111,15 @@ export default function App() {
     if (room?.phase === "lobby") setRole(null);
   }, [room?.phase]);
 
+  // Recover quickly if a state event is missed, without requiring manual reload.
+  useEffect(() => {
+    if (!connected || !room?.code) return;
+    const t = setInterval(() => {
+      socket.emit("room:sync");
+    }, 4000);
+    return () => clearInterval(t);
+  }, [connected, room?.code]);
+
   const me = room?.players.find((p) => p.id === playerId) || null;
   const isHost = me?.isHost;
 
@@ -123,6 +135,7 @@ export default function App() {
       else {
         saveRoom(res.code);
         window.history.replaceState({}, "", `${window.location.pathname}?room=${res.code}`);
+        socket.emit("room:sync");
       }
     },
     async join(code) {
@@ -141,11 +154,13 @@ export default function App() {
       else {
         saveRoom(res.code);
         window.history.replaceState({}, "", `${window.location.pathname}?room=${res.code}`);
+        socket.emit("room:sync");
       }
     },
     async start() {
       const res = await emit("game:start");
       if (res.error) pushToast(res.error, "error");
+      else socket.emit("room:sync");
     },
     async clue(text) {
       const res = await emit("game:clue", { text });
@@ -154,6 +169,7 @@ export default function App() {
     async vote(targetId) {
       const res = await emit("game:vote", { targetId });
       if (res.error) pushToast(res.error, "error");
+      else socket.emit("room:sync");
     },
     async roleReady() {
       const res = await emit("game:roleReady");
@@ -174,10 +190,12 @@ export default function App() {
     async startVoting() {
       const res = await emit("game:startVoting");
       if (res.error) pushToast(res.error, "error");
+      else socket.emit("room:sync");
     },
     async lastGuess(guess) {
       const res = await emit("game:lastGuess", { guess });
       if (res.error) pushToast(res.error, "error");
+      else socket.emit("room:sync");
     },
     async resetScores() {
       const res = await emit("game:resetScores");
@@ -190,10 +208,12 @@ export default function App() {
     async next() {
       const res = await emit("game:next");
       if (res.error) pushToast(res.error, "error");
+      else socket.emit("room:sync");
     },
     async toLobby() {
       const res = await emit("game:lobby");
       if (res.error) pushToast(res.error, "error");
+      else socket.emit("room:sync");
     },
     async settings(partial) {
       const res = await emit("room:settings", partial);

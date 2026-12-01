@@ -91,6 +91,12 @@ function sync(room) {
   }
 }
 
+function syncSocket(room, socketId, playerId) {
+  if (!room || !socketId) return;
+  io.to(socketId).emit("room:state", room.publicState());
+  io.to(socketId).emit("room:role", room.roleFor(playerId));
+}
+
 function cleanName(value) {
   return String(value || "").trim().slice(0, 16);
 }
@@ -114,6 +120,9 @@ io.on("connection", (socket) => {
     socket.join(room.code);
     room.touch();
     saveRooms();
+    // Send immediate state to the newly attached socket so UI updates instantly,
+    // even if a room-wide broadcast is delayed or missed.
+    syncSocket(room, socket.id, player.id);
   }
 
   socket.on("room:create", ({ name, playerId, publicRoom }, cb) => {
@@ -187,6 +196,13 @@ io.on("connection", (socket) => {
     cb?.({ ok: true, code: room.code });
     dlog(`room:join fresh code=${room.code} player=${player.id} name=${player.name}`);
     sync(room);
+  });
+
+  socket.on("room:sync", (_p, cb) => {
+    const room = currentRoom();
+    if (!room) return cb?.({ error: "Not in a room." });
+    syncSocket(room, socket.id, socket.data.playerId);
+    cb?.({ ok: true });
   });
 
   socket.on("game:start", (_p, cb) => {
