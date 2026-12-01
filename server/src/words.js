@@ -114,6 +114,8 @@ const WORD_BANK = {
   ],
 };
 
+const CUSTOM_CATEGORY_PREFIX = "custom::";
+
 const DECOY_PAIRS = [
   ["Pizza", "Burger"],
   ["Coffee", "Tea"],
@@ -144,6 +146,8 @@ export const CATEGORIES = [
 
 export const CATEGORY_IDS = CATEGORIES.filter((c) => c.id !== "random").map((c) => c.id);
 
+const ALL_WORDS = Object.values(WORD_BANK).flat();
+
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
@@ -153,6 +157,97 @@ function normalizeText(text) {
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function sanitizeLabel(label) {
+  return String(label || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 24);
+}
+
+export function sanitizeCustomCategoryLabel(label) {
+  return sanitizeLabel(label);
+}
+
+export function makeCustomCategoryId(label) {
+  const clean = sanitizeLabel(label).toLowerCase();
+  const slug = clean
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .slice(0, 28);
+  return `${CUSTOM_CATEGORY_PREFIX}${slug || "custom"}`;
+}
+
+export function isCustomCategoryId(id) {
+  return String(id || "").startsWith(CUSTOM_CATEGORY_PREFIX);
+}
+
+function sampleDistinct(words, count) {
+  const bag = [...words];
+  const selected = [];
+  while (selected.length < count && bag.length > 0) {
+    const idx = Math.floor(Math.random() * bag.length);
+    selected.push(bag.splice(idx, 1)[0]);
+  }
+  while (selected.length < count) selected.push(words[0] || "Mystery");
+  return selected;
+}
+
+function parsePoolText(text) {
+  return String(text || "")
+    .split(/[\n,]/)
+    .map((x) => pretty(x).trim())
+    .filter(Boolean)
+    .filter((x, i, arr) => arr.indexOf(x) === i)
+    .slice(0, 64);
+}
+
+export async function generateCustomCategoryPool(label, size = 24) {
+  const fallback = sampleDistinct(ALL_WORDS, Math.max(12, size));
+
+  const key = process.env.MINIMAX_API_KEY;
+  if (!key) return fallback;
+
+  const url =
+    process.env.MINIMAX_API_URL || "https://api.minimax.chat/v1/text/chatcompletion_v2";
+  const model = process.env.MINIMAX_MODEL || "MiniMax-Text-01";
+
+  const prompt = `Generate ${size} short party-game words for category: "${label}". Return only comma-separated words, no numbering.`;
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.9,
+        messages: [
+          { role: "system", content: "You create clean, safe, single-topic game words." },
+          { role: "user", content: prompt },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      return fallback;
+    }
+
+    const data = await res.json();
+    const content =
+      data?.choices?.[0]?.message?.content ||
+      data?.reply ||
+      data?.output_text ||
+      "";
+    const pool = parsePoolText(content);
+    return pool.length >= 8 ? pool : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function normalizeWord(text) {
@@ -173,17 +268,48 @@ export function resolveCategory(id) {
 }
 
 /** Return `count` distinct random words from a category. */
-export function drawWords(category, count) {
-  const cat = resolveCategory(category);
-  const words = WORD_BANK[cat] || [];
-  const selected = [];
-  const bag = [...words];
-  while (selected.length < count && bag.length > 0) {
-    const idx = Math.floor(Math.random() * bag.length);
-    selected.push(bag.splice(idx, 1)[0]);
+export function drawWords(category, count, options = {}) {
+  const selections = Array.isArray(category)
+    ? category.filter(Boolean)
+    : [category].filter(Boolean);
+
+  const customCategories = Array.isArray(options.customCategories)
+    ? options.customCategories
+    : [];
+  const customPools = options.customCategoryPools || {};
+
+  const validBuiltins = selections.filter((id) => CATEGORY_IDS.includes(id));
+  const validCustoms = selections.filter((id) =>
+    customCategories.some((c) => c.id === id)
+  );
+
+  let chosen = "random";
+  if (!selections.length || selections.includes("random")) {
+    chosen = resolveCategory("random");
+  } else {
+    const candidates = [...validBuiltins, ...validCustoms];
+    chosen = candidates.length ? pick(candidates) : resolveCategory("random");
   }
-  while (selected.length < count) selected.push(words[0] || "Mystery");
-  return { category: cat, words: selected };
+
+  if (CATEGORY_IDS.includes(chosen)) {
+    const words = WORD_BANK[chosen] || [];
+    return {
+      category: chosen,
+      categoryLabel: categoryMeta(chosen)?.label || chosen,
+      words: sampleDistinct(words, count),
+    };
+  }
+
+  const custom = customCategories.find((c) => c.id === chosen);
+  const pool = Array.isArray(customPools[chosen])
+    ? customPools[chosen].map((w) => pretty(String(w || "").trim())).filter(Boolean)
+    : [];
+
+  return {
+    category: chosen,
+    categoryLabel: custom?.label || "Custom",
+    words: sampleDistinct(pool.length ? pool : ALL_WORDS, count),
+  };
 }
 
 /** Capitalize a token for display (safe no-op for multi-word titles). */

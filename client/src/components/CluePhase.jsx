@@ -3,11 +3,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useGame } from "../App.jsx";
 import { Logo, Panel, Avatar, PhaseBadge } from "./ui.jsx";
 import { categoryMeta } from "../constants.js";
+import { CATEGORIES } from "../constants.js";
 import EmoteBar from "./EmoteBar.jsx";
 
 export default function CluePhase() {
   const { room, role, playerId, isHost, actions } = useGame();
   const [clue, setClue] = useState("");
+  const [customCategoryLabel, setCustomCategoryLabel] = useState("");
 
   const isRolePhase = room.phase === "role";
   const isCluePhase = room.phase === "clue";
@@ -27,6 +29,41 @@ export default function CluePhase() {
     actions.clue(clue.trim());
     setClue("");
   };
+
+  const selectedCategories =
+    Array.isArray(room.settings?.categorySelections) && room.settings.categorySelections.length
+      ? room.settings.categorySelections
+      : [room.settings?.category || "random"];
+
+  const toggleCategory = (id) => {
+    if (!isHost) return;
+    const current = new Set(selectedCategories);
+    if (id === "random") {
+      actions.settings({ categorySelections: ["random"], category: "random" });
+      return;
+    }
+    current.delete("random");
+    if (current.has(id)) current.delete(id);
+    else current.add(id);
+    const next = [...current];
+    if (!next.length) {
+      actions.settings({ categorySelections: ["random"], category: "random" });
+      return;
+    }
+    actions.settings({ categorySelections: next, category: next[0] });
+  };
+
+  const addCustomCategory = () => {
+    if (!isHost) return;
+    const label = customCategoryLabel.trim();
+    if (!label) return;
+    actions.settings({ addCustomCategoryLabel: label });
+    setCustomCategoryLabel("");
+  };
+
+  const customCats = Array.isArray(room.settings?.customCategories)
+    ? room.settings.customCategories
+    : [];
 
   return (
     <div className="flex flex-1 flex-col gap-4 pt-12">
@@ -212,6 +249,65 @@ export default function CluePhase() {
             </button>
           )}
         </div>
+      )}
+
+      {isHost && (
+        <Panel tab="Next Round Categories" tabTone="gold">
+          <div className="mb-2 label">Can be changed mid-game</div>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {CATEGORIES.map((c) => {
+              const active = selectedCategories.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => toggleCategory(c.id)}
+                  className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-sm transition ${
+                    active
+                      ? "border-gold bg-gold/10 text-ink"
+                      : "border-line text-ink-dim hover:border-ink-faint"
+                  }`}
+                >
+                  <span>{c.emoji}</span>
+                  {c.label}
+                </button>
+              );
+            })}
+            {customCats.map((c) => {
+              const active = selectedCategories.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => toggleCategory(c.id)}
+                  className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-sm transition ${
+                    active
+                      ? "border-gold bg-gold/10 text-ink"
+                      : "border-line text-ink-dim hover:border-ink-faint"
+                  }`}
+                >
+                  <span>🏷️</span>
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex gap-2">
+            <input
+              className="input"
+              placeholder="Add custom category"
+              value={customCategoryLabel}
+              maxLength={24}
+              onChange={(e) => setCustomCategoryLabel(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addCustomCategory()}
+            />
+            <button
+              className="btn-ghost"
+              disabled={!customCategoryLabel.trim()}
+              onClick={addCustomCategory}
+            >
+              Add
+            </button>
+          </div>
+        </Panel>
       )}
 
       <EmoteBar />

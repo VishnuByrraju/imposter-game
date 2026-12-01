@@ -17,6 +17,7 @@ import {
   listRooms,
   saveRooms,
 } from "./rooms.js";
+import { generateCustomCategoryPool } from "./words.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4000);
@@ -206,13 +207,38 @@ io.on("connection", (socket) => {
     sync(room);
   });
 
-  socket.on("room:settings", (settings, cb) => {
+  socket.on("room:settings", async (settings, cb) => {
     const room = currentRoom();
     if (!room) return cb?.({ error: "Not in a room." });
     if (room.hostId !== socket.data.playerId) return cb?.({ error: "Only the host can change settings." });
-    if (room.phase !== PHASES.LOBBY) return cb?.({ error: "Settings can only change in the lobby." });
 
-    room.updateSettings(settings || {});
+    const payload = settings || {};
+    const keys = Object.keys(payload);
+
+    if (room.phase !== PHASES.LOBBY) {
+      const allowedDuringGame = new Set([
+        "category",
+        "categorySelections",
+        "addCustomCategoryLabel",
+      ]);
+      const blocked = keys.filter((k) => !allowedDuringGame.has(k));
+      if (blocked.length) {
+        return cb?.({
+          error: "Only category selection can be changed mid-game.",
+        });
+      }
+    }
+
+    if (payload.addCustomCategoryLabel !== undefined) {
+      const label = String(payload.addCustomCategoryLabel || "").trim();
+      if (!label) return cb?.({ error: "Custom category name cannot be empty." });
+
+      const pool = await generateCustomCategoryPool(label, 24);
+      const addRes = room.addCustomCategory(label, pool);
+      if (addRes.error) return cb?.(addRes);
+    }
+
+    room.updateSettings(payload);
     cb?.({ ok: true });
     saveRooms();
     sync(room);

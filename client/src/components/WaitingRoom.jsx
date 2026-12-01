@@ -147,6 +147,42 @@ export default function WaitingRoom() {
 }
 
 function Settings({ s, isHost, set, maxImposters }) {
+  const [customCategoryLabel, setCustomCategoryLabel] = useState("");
+  const selected = Array.isArray(s.categorySelections) && s.categorySelections.length
+    ? s.categorySelections
+    : [s.category || "random"];
+
+  const toggleCategory = (id) => {
+    if (!isHost) return;
+    const current = new Set(selected);
+
+    if (id === "random") {
+      set({ categorySelections: ["random"], category: "random" });
+      return;
+    }
+
+    current.delete("random");
+    if (current.has(id)) current.delete(id);
+    else current.add(id);
+
+    const next = [...current];
+    if (!next.length) {
+      set({ categorySelections: ["random"], category: "random" });
+      return;
+    }
+    set({ categorySelections: next, category: next[0] });
+  };
+
+  const addCustomCategory = () => {
+    if (!isHost) return;
+    const label = customCategoryLabel.trim();
+    if (!label) return;
+    set({ addCustomCategoryLabel: label });
+    setCustomCategoryLabel("");
+  };
+
+  const customCats = Array.isArray(s.customCategories) ? s.customCategories : [];
+
   return (
     <Panel tab="Parameters" tabTone="gold">
       {!isHost && (
@@ -206,12 +242,12 @@ function Settings({ s, isHost, set, maxImposters }) {
       <label className="label mb-2 block">Category</label>
       <div className="mb-4 flex flex-wrap gap-1.5">
         {CATEGORIES.map((c) => {
-          const active = s.category === c.id;
+          const active = selected.includes(c.id);
           return (
             <button
               key={c.id}
               disabled={!isHost}
-              onClick={() => set({ category: c.id })}
+              onClick={() => toggleCategory(c.id)}
               className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-sm transition ${
                 active
                   ? "border-gold bg-gold/10 text-ink"
@@ -223,6 +259,44 @@ function Settings({ s, isHost, set, maxImposters }) {
             </button>
           );
         })}
+        {customCats.map((c) => {
+          const active = selected.includes(c.id);
+          return (
+            <button
+              key={c.id}
+              disabled={!isHost}
+              onClick={() => toggleCategory(c.id)}
+              className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-sm transition ${
+                active
+                  ? "border-gold bg-gold/10 text-ink"
+                  : "border-line text-ink-dim hover:border-ink-faint"
+              } ${!isHost && "cursor-default"}`}
+              title={c.label}
+            >
+              <span>🏷️</span>
+              {c.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mb-4 flex gap-2">
+        <input
+          className="input"
+          placeholder="Add custom category"
+          disabled={!isHost}
+          value={customCategoryLabel}
+          maxLength={24}
+          onChange={(e) => setCustomCategoryLabel(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && addCustomCategory()}
+        />
+        <button
+          className="btn-ghost"
+          disabled={!isHost || !customCategoryLabel.trim()}
+          onClick={addCustomCategory}
+        >
+          Add
+        </button>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">

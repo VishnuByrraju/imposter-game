@@ -14,6 +14,9 @@ services:
       PORT: "4000"
       ROOM_STORE_FILE: /data/rooms.json
       ROOM_TTL_SECONDS: "28800"
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      MINIMAX_API_URL: ${MINIMAX_API_URL:-https://api.minimax.chat/v1/text/chatcompletion_v2}
+      MINIMAX_MODEL: ${MINIMAX_MODEL:-MiniMax-Text-01}
       # Restrict socket.io CORS in production, e.g. https://your-domain.com
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-*}
     volumes:

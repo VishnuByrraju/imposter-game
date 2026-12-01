@@ -8,7 +8,9 @@ import {
   pretty,
   relatedDecoy,
   normalizeWord,
-  categoryMeta,
+  makeCustomCategoryId,
+  sanitizeCustomCategoryLabel,
+  isCustomCategoryId,
 } from "./words.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +53,7 @@ const DEFAULT_SETTINGS = {
   // Legacy settings preserved for existing UI.
   mode: MODES.DIFFERENT,
   category: "random",
+  categorySelections: ["random"],
   imposterCount: 1,
   revealCategory: false,
   voiceMode: true,
@@ -62,6 +65,8 @@ const DEFAULT_SETTINGS = {
   customWordMode: false,
   customWord: "",
   customCategory: "Custom",
+  customCategories: [], // [{ id, label }]
+  customCategoryPools: {}, // { [customCategoryId]: string[] }
   showCategoryToImposter: true,
   imposterKnowsOtherImposters: true,
   decoyWordMode: false,
@@ -208,6 +213,15 @@ class Room {
     room.round = Number(snapshot.round || 0);
     room.matchOver = !!snapshot.matchOver;
     room.settings = { ...DEFAULT_SETTINGS, ...(snapshot.settings || {}) };
+    if (!Array.isArray(room.settings.categorySelections)) {
+      room.settings.categorySelections = [room.settings.category || "random"];
+    }
+    if (!Array.isArray(room.settings.customCategories)) {
+      room.settings.customCategories = [];
+    }
+    if (!room.settings.customCategoryPools || typeof room.settings.customCategoryPools !== "object") {
+      room.settings.customCategoryPools = {};
+    }
 
     room.createdAt = Number(snapshot.createdAt || now());
     room.updatedAt = Number(snapshot.updatedAt || now());
@@ -402,6 +416,74 @@ class Room {
     }
   }
 
+  normalizeCategorySelections(inputSelections) {
+    const raw = Array.isArray(inputSelections)
+      ? inputSelections
+      : inputSelections
+      ? [inputSelections]
+      : [];
+
+    const builtins = new Set(["random", "food_drink", "movies_tv", "places", "animals", "tech_gaming", "sports", "everyday_objects", "anime_pop"]);
+    const customIds = new Set((this.settings.customCategories || []).map((c) => c.id));
+
+    const filtered = raw
+      .map((x) => String(x || "").trim())
+      .filter(Boolean)
+      .filter((id) => builtins.has(id) || customIds.has(id));
+
+    if (!filtered.length) return ["random"];
+    if (filtered.includes("random")) return ["random"];
+
+    // de-dup while preserving order
+    const unique = [];
+    const seen = new Set();
+    for (const id of filtered) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      unique.push(id);
+    }
+    return unique.length ? unique : ["random"];
+  }
+
+  addCustomCategory(label, pool = []) {
+    const clean = sanitizeCustomCategoryLabel(label);
+    if (!clean) return { error: "Category name cannot be empty." };
+
+    const existing = (this.settings.customCategories || []).find(
+      (c) => String(c.label || "").toLowerCase() === clean.toLowerCase()
+    );
+
+    const id = existing ? existing.id : makeCustomCategoryId(clean);
+
+    if (!existing) {
+      this.settings.customCategories = [...(this.settings.customCategories || []), { id, label: clean }];
+    }
+
+    const normalizedPool = Array.isArray(pool)
+      ? pool
+          .map((w) => pretty(String(w || "").trim()))
+          .filter(Boolean)
+          .filter((w, i, arr) => arr.indexOf(w) === i)
+      : [];
+
+    if (normalizedPool.length) {
+      this.settings.customCategoryPools = {
+        ...(this.settings.customCategoryPools || {}),
+        [id]: normalizedPool,
+      };
+    }
+
+    const selected = this.normalizeCategorySelections(this.settings.categorySelections);
+    if (!selected.includes(id)) {
+      const withoutRandom = selected.filter((x) => x !== "random");
+      this.settings.categorySelections = [...withoutRandom, id];
+      this.settings.category = this.settings.categorySelections[0] || "random";
+    }
+
+    this.touch();
+    return { ok: true, id, label: clean };
+  }
+
   updateSettings(partial) {
     const s = this.settings;
 
@@ -409,8 +491,17 @@ class Room {
       s.mode = partial.mode;
     }
 
-    if (partial.category !== undefined && isValidCategory(partial.category)) {
-      s.category = partial.category;
+    if (partial.category !== undefined) {
+      const next = String(partial.category || "").trim();
+      const customIds = new Set((s.customCategories || []).map((c) => c.id));
+      if (isValidCategory(next) || customIds.has(next)) {
+        s.category = next;
+      }
+    }
+
+    if (partial.categorySelections !== undefined) {
+      s.categorySelections = this.normalizeCategorySelections(partial.categorySelections);
+      s.category = s.categorySelections[0] || "random";
     }
 
     if (partial.imposterCount !== undefined) {
@@ -473,6 +564,12 @@ class Room {
     const cap = maxImposters(Math.max(3, this.activeConnectedPlayers().length));
     s.imposterCount = clamp(s.imposterCount, 1, cap);
     s.maxPlayers = clamp(s.maxPlayers, MIN_PLAYERS, MAX_PLAYERS);
+
+    // Keep category + categorySelections coherent
+    s.categorySelections = this.normalizeCategorySelections(s.categorySelections || [s.category || "random"]);
+    if (!s.categorySelections.includes(s.category)) {
+      s.category = s.categorySelections[0] || "random";
+    }
 
     this.touch();
     return { ok: true };
@@ -550,18 +647,30 @@ class Room {
     this.order = [];
     this.turnIndex = 0;
 
+    const categorySelections = this.normalizeCategorySelections(
+      this.settings.categorySelections && this.settings.categorySelections.length
+        ? this.settings.categorySelections
+        : [this.settings.category || "random"]
+    );
+
     const draw = this.settings.customWordMode && this.settings.customWord
       ? {
           category: "custom",
+          categoryLabel: this.settings.customCategory || "Custom",
           words: [
             this.settings.customWord,
             this.settings.customWord,
           ],
         }
-      : drawWords(this.settings.category, 2);
+      : drawWords(categorySelections, 2, {
+          customCategories: this.settings.customCategories,
+          customCategoryPools: this.settings.customCategoryPools,
+        });
 
     this.category = this.settings.customWordMode
       ? this.settings.customCategory || "Custom"
+      : isCustomCategoryId(draw.category)
+      ? draw.categoryLabel || "Custom"
       : draw.category;
 
     this.commonWord = pretty(draw.words[0]);

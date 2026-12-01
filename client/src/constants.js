@@ -9,7 +9,6 @@ export const CATEGORIES = [
   { id: "sports", label: "Sports", emoji: "⚽" },
   { id: "everyday_objects", label: "Everyday Objects", emoji: "🧩" },
   { id: "anime_pop", label: "Anime/Pop", emoji: "✨" },
-  { id: "custom", label: "Custom", emoji: "🛠️" },
 ];
 
 export function categoryMeta(id) {
