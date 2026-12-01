@@ -38,7 +38,7 @@ export default function InstallButton() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 10 }}
           onClick={install}
-          className="fixed right-4 top-4 z-40 flex items-center gap-2 border border-line bg-panel px-3 py-2 text-xs font-semibold text-ink-dim transition hover:border-ink-faint hover:text-ink"
+          className="safe-top-right fixed z-40 flex items-center gap-2 border border-line bg-panel px-3 py-2 text-xs font-semibold text-ink-dim transition hover:border-ink-faint hover:text-ink"
         >
           <span className="label !text-[0.6rem]">install app</span>
         </motion.button>

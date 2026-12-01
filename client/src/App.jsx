@@ -274,7 +274,7 @@ export default function App() {
       <Toasts toasts={toasts} />
       <EmoteLayer emotes={emotes} players={room?.players} />
 
-      <main className="relative mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-6 sm:px-6">
+      <main className="relative mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-6 pb-24 sm:px-6 sm:pb-6">
         <AnimatePresence mode="wait">
           <motion.div
             key={screen}
@@ -313,7 +313,7 @@ function Restoring() {
 
 function ConnBadge({ connected }) {
   return (
-    <div className="fixed left-4 top-4 z-40 flex items-center gap-2 border border-line bg-panel px-2.5 py-1">
+    <div className="safe-top-left fixed z-40 flex items-center gap-2 border border-line bg-panel px-2.5 py-1">
       <span
         className={`h-1.5 w-1.5 rounded-full ${
           connected ? "bg-safe" : "animate-blink bg-danger"
@@ -341,7 +341,7 @@ function ExitControl() {
   return (
     <button
       onClick={() => (confirmArmed ? actions.leave() : setConfirmArmed(true))}
-      className={`fixed right-4 top-4 z-40 border px-2.5 py-1 text-[0.6rem] font-mono uppercase tracking-[0.2em] transition ${
+      className={`safe-top-right fixed z-40 border px-2.5 py-1 text-[0.6rem] font-mono uppercase tracking-[0.2em] transition ${
         confirmArmed
           ? "border-danger bg-danger/10 text-danger"
           : "border-line bg-panel text-ink-dim hover:text-ink"

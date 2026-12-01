@@ -16,6 +16,7 @@ html,
 body,
 #root {
   height: 100%;
+  min-height: 100dvh;
 }
 
 body {
@@ -24,7 +25,13 @@ body {
   color: #f3f0e8;
   background: var(--bg);
   overflow-x: hidden;
+  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+a {
+  touch-action: manipulation;
 }
 
 /* ---- Dossier backdrop: graph-paper grid + vignette, no gradients ---- */
@@ -135,6 +142,7 @@ body {
 .btn {
   @apply relative inline-flex select-none items-center justify-center gap-2 font-semibold transition-all duration-150;
   border-radius: 12px;
+  min-height: 44px;
   padding: 0.85rem 1.4rem;
 }
 .btn-primary {
@@ -208,4 +216,26 @@ body {
 ::selection {
   background: #ff4d4d;
   color: #14060a;
+}
+
+/* ---- Safe-area helpers for notched devices ---- */
+.safe-top-left {
+  top: max(1rem, env(safe-area-inset-top));
+  left: max(1rem, env(safe-area-inset-left));
+}
+
+.safe-top-right {
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+}
+
+.safe-bottom-right {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  right: max(1rem, env(safe-area-inset-right));
+}
+
+.safe-toast-top {
+  top: max(1rem, env(safe-area-inset-top));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
 }

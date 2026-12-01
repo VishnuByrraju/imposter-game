@@ -42,7 +42,7 @@ export default function Home() {
         <span className="label border border-line px-3 py-1 !text-danger">
           ● Live · Social Deduction
         </span>
-        <h1 className="font-display text-6xl uppercase leading-[0.9] sm:text-8xl">
+        <h1 className="font-display text-5xl uppercase leading-[0.9] sm:text-8xl">
           Impost<span className="text-danger">e</span>r
         </h1>
         <p className="max-w-sm text-sm text-ink-dim">
@@ -82,7 +82,7 @@ export default function Home() {
           <div className="flex flex-col gap-3">
             <label className="label block">Case code</label>
             <input
-              className="input mono text-center text-2xl font-bold uppercase tracking-[0.5em]"
+              className="input mono text-center text-2xl font-bold uppercase tracking-[0.3em] sm:tracking-[0.5em]"
               placeholder="•••••"
               value={code}
               maxLength={6}
@@ -126,16 +126,16 @@ export default function Home() {
             {publicCases.map((r) => (
               <div
                 key={r.code}
-                className="flex items-center justify-between gap-3 border border-line bg-panel-2 p-3"
+                className="flex flex-col gap-3 border border-line bg-panel-2 p-3 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div>
+                <div className="min-w-0">
                   <div className="mono text-lg tracking-[0.12em]">{r.code}</div>
-                  <div className="label !tracking-[0.15em]">
+                  <div className="label break-words !tracking-[0.12em]">
                     {r.connected}/{r.players} online · {r.players}/{r.maxPlayers} active · {r.phase}
                   </div>
                 </div>
                 <button
-                  className="btn-primary !px-4 !py-2"
+                  className="btn-primary w-full !px-4 !py-2 sm:w-auto"
                   disabled={!connected || busy}
                   onClick={() => actions.join(r.code)}
                 >

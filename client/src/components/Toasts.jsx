@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 
 export default function Toasts({ toasts }) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-50 flex flex-col items-center gap-2">
+    <div className="safe-toast-top pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2">
       <AnimatePresence>
         {toasts.map((t) => {
           const tone =

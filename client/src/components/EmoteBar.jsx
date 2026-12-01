@@ -10,7 +10,7 @@ export default function EmoteBar() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
+    <div className="safe-bottom-right fixed z-40 flex flex-col items-end gap-2">
       <AnimatePresence>
         {open && (
           <motion.div

@@ -33,7 +33,7 @@ export default function WaitingRoom() {
       </div>
 
       {/* Case code */}
-      <Panel raised tab="Case #" className="flex items-center justify-between gap-4">
+      <Panel raised tab="Case #" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <button onClick={copyCode} className="group block text-left">
             <div className="font-display text-5xl leading-none tracking-[0.2em] sm:text-6xl">
