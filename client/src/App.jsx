@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, createContext, useContext } from "react";
+import { useEffect, useState, useCallback, createContext, useContext, Component } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { socket, getPlayerId, getSavedName, saveName, emit, saveRoom, clearSavedRoom, getSavedRoom } from "./socket.js";
 import Home from "./components/Home.jsx";
@@ -154,7 +154,8 @@ export default function App() {
     return () => clearInterval(t);
   }, [connected, room?.code, lastStateAt, name, playerId]);
 
-  const me = room?.players.find((p) => p.id === playerId) || null;
+  const players = Array.isArray(room?.players) ? room.players : [];
+  const me = players.find((p) => p.id === playerId) || null;
   const isHost = me?.isHost;
 
   const actions = {
@@ -303,6 +304,16 @@ export default function App() {
 
   const screen = restoring && !room ? "restoring" : !room ? "home" : phaseToScreen(room.phase);
 
+  const renderScreen = () => {
+    if (screen === "restoring") return <Restoring />;
+    if (screen === "home") return <Home />;
+    if (screen === "lobby") return <WaitingRoom />;
+    if (screen === "clue") return <CluePhase />;
+    if (screen === "vote") return <VotePhase />;
+    if (screen === "reveal") return <RevealPhase />;
+    return <ScreenRecovery phase={room?.phase} onRetry={actions.sync} onLeave={actions.leave} />;
+  };
+
   return (
     <GameCtx.Provider value={ctx}>
       <div className="backdrop" />
@@ -324,12 +335,13 @@ export default function App() {
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             className="flex flex-1 flex-col"
           >
-            {screen === "restoring" && <Restoring />}
-            {screen === "home" && <Home />}
-            {screen === "lobby" && <WaitingRoom />}
-            {screen === "clue" && <CluePhase />}
-            {screen === "vote" && <VotePhase />}
-            {screen === "reveal" && <RevealPhase />}
+            <ScreenBoundary
+              resetKey={`${screen}:${room?.phase || "none"}:${room?.round || 0}`}
+              onRetry={actions.sync}
+              onLeave={actions.leave}
+            >
+              {renderScreen()}
+            </ScreenBoundary>
           </motion.div>
         </AnimatePresence>
       </main>
@@ -390,4 +402,61 @@ function ExitControl() {
       {confirmArmed ? "tap to confirm" : "leave"}
     </button>
   );
+}
+
+function ScreenRecovery({ phase, onRetry, onLeave }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 py-10 text-center">
+      <div className="card max-w-lg p-6">
+        <div className="font-display text-3xl uppercase text-gold">Syncing game state…</div>
+        <p className="mt-2 text-sm text-ink-dim">
+          We detected an unexpected screen state{phase ? ` (${phase})` : ""}. Retrying live sync.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <button className="btn-primary" onClick={onRetry}>Retry sync</button>
+          <button className="btn-ghost" onClick={onLeave}>Leave room</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+class ScreenBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { failed: true, message: String(error?.message || "render_error") };
+  }
+
+  componentDidCatch(error) {
+    console.error("[screen-boundary]", error);
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.failed) {
+      this.setState({ failed: false, message: "" });
+    }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 py-10 text-center">
+        <div className="card max-w-lg p-6">
+          <div className="font-display text-3xl uppercase text-danger">Screen recovery</div>
+          <p className="mt-2 text-sm text-ink-dim">
+            A temporary render error occurred. Retrying sync usually resolves it.
+          </p>
+          <p className="mono mt-2 text-xs text-ink-faint">{this.state.message}</p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button className="btn-primary" onClick={this.props.onRetry}>Retry sync</button>
+            <button className="btn-ghost" onClick={this.props.onLeave}>Leave room</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }

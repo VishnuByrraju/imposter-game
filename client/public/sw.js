@@ -1,7 +1,7 @@
 // Lightweight service worker: app-shell caching for installable PWA + basic
 // offline fallback. Real-time gameplay still needs the network (socket.io),
 // so socket traffic is never cached.
-const CACHE = "imposter-v2";
+const CACHE = "imposter-v3";
 const APP_SHELL = ["/", "/index.html", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -20,6 +20,12 @@ self.addEventListener("activate", (event) => {
       )
   );
   self.clients.claim();
+});
+
+self.addEventListener("message", (event) => {
+  if (event?.data?.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -50,16 +56,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: cache-first, then network (and cache the result).
-  event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(request, copy));
-          return res;
-        })
-    )
-  );
+  // For non-navigation requests, use normal network/browser cache behavior.
+  // This avoids stale JS/CSS requiring a hard refresh after deployments.
+  return;
 });

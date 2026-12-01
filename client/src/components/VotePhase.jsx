@@ -12,20 +12,23 @@ export default function VotePhase() {
   const [votedTarget, setVotedTarget] = useState(null);
   const [guess, setGuess] = useState("");
   const [customCategoryLabel, setCustomCategoryLabel] = useState("");
+  const players = Array.isArray(room.players) ? room.players : [];
+  const clues = Array.isArray(room.clues) ? room.clues : [];
+  const skipped = Array.isArray(room.skippedIds) ? room.skippedIds : [];
 
   const isVotePhase = room.phase === "vote";
   const isLastGuessPhase = room.phase === "last_guess";
 
-  const clueMap = Object.fromEntries(room.clues.map((c) => [c.playerId, c.text]));
-  const cluedIds = new Set(room.clues.map((c) => c.playerId));
-  const skippedIds = new Set(room.skippedIds || []);
+  const clueMap = Object.fromEntries(clues.map((c) => [c.playerId, c.text]));
+  const cluedIds = new Set(clues.map((c) => c.playerId));
+  const skippedIds = new Set(skipped);
 
-  const voteCandidateSet = new Set(room.voteCandidates?.length ? room.voteCandidates : room.players.map((p) => p.id));
-  const others = room.players.filter(
+  const voteCandidateSet = new Set(room.voteCandidates?.length ? room.voteCandidates : players.map((p) => p.id));
+  const others = players.filter(
     (p) => p.id !== playerId && p.connected && p.isActive !== false && voteCandidateSet.has(p.id)
   );
 
-  const total = room.players.filter((p) => p.connected && p.isActive !== false).length;
+  const total = players.filter((p) => p.connected && p.isActive !== false).length;
   const votedCount = Math.min(room.votesCount, total);
   const cat = categoryMeta(room.category) || (room.category ? { emoji: "🏷️", label: room.category } : null);
 
@@ -33,7 +36,7 @@ export default function VotePhase() {
     isLastGuessPhase &&
     room.lastGuessImposterId === playerId &&
     role?.isImposter;
-  const me = room.players.find((p) => p.id === playerId);
+  const me = players.find((p) => p.id === playerId);
   const waitingNextRound = me?.isActive === false;
 
   const selectedCategories =
@@ -187,7 +190,7 @@ export default function VotePhase() {
               <p className="label !text-danger">
                 {votedTarget === "SKIP"
                   ? "you chose to skip · tap another to change"
-                  : `accusing ${room.players.find((p) => p.id === votedTarget)?.name} · tap another to change`}
+                  : `accusing ${players.find((p) => p.id === votedTarget)?.name} · tap another to change`}
               </p>
             ) : (
               <p className="label">select a suspect to cast your vote</p>

@@ -583,6 +583,9 @@ class Room {
   roleFor(playerId) {
     if (this.phase === PHASES.LOBBY) return null;
     const role = this.roles.get(playerId);
+    // Spectators / mid-round joiners are not part of the current role map yet.
+    // Return null so client does not render a misleading "No word" file.
+    if (!role) return null;
     const isImposter = role === "IMPOSTER";
 
     const allies =

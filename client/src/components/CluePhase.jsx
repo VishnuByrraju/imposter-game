@@ -11,6 +11,10 @@ export default function CluePhase() {
   const { room, role, playerId, isHost, actions } = useGame();
   const [clue, setClue] = useState("");
   const [customCategoryLabel, setCustomCategoryLabel] = useState("");
+  const players = Array.isArray(room.players) ? room.players : [];
+  const clues = Array.isArray(room.clues) ? room.clues : [];
+  const order = Array.isArray(room.order) ? room.order : [];
+  const skipped = Array.isArray(room.skippedIds) ? room.skippedIds : [];
 
   const isRolePhase = room.phase === "role";
   const isCluePhase = room.phase === "clue";
@@ -18,13 +22,13 @@ export default function CluePhase() {
 
   const isMyTurn = room.turnId === playerId;
   const voice = !!room.settings?.voiceMode;
-  const currentPlayer = room.players.find((p) => p.id === room.turnId);
-  const clueMap = Object.fromEntries(room.clues.map((c) => [c.playerId, c.text]));
-  const skippedIds = new Set(room.skippedIds || []);
-  const orderedPlayers = (room.order?.length ? room.order : room.players.map((p) => p.id))
-    .map((id) => room.players.find((p) => p.id === id))
+  const currentPlayer = players.find((p) => p.id === room.turnId);
+  const clueMap = Object.fromEntries(clues.map((c) => [c.playerId, c.text]));
+  const skippedIds = new Set(skipped);
+  const orderedPlayers = (order.length ? order : players.map((p) => p.id))
+    .map((id) => players.find((p) => p.id === id))
     .filter(Boolean);
-  const me = room.players.find((p) => p.id === playerId);
+  const me = players.find((p) => p.id === playerId);
   const waitingNextRound = me?.isActive === false;
 
   const submit = () => {
@@ -93,7 +97,7 @@ export default function CluePhase() {
             Tap ready once you've seen your role. Round starts when everyone is ready or timer ends.
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {room.players.map((p) => (
+            {players.map((p) => (
               <div key={p.id} className="flex items-center gap-3 border border-line bg-panel-2 p-2.5">
                 <Avatar emoji={p.avatar} size={34} dim={!p.connected} />
                 <span className="font-medium">{p.name}</span>
@@ -116,7 +120,7 @@ export default function CluePhase() {
           <div className="mb-3 flex items-center justify-between">
             <span className="label">Statements</span>
             <span className="mono text-xs text-ink-faint">
-              {room.clues.length} / {orderedPlayers.length}
+               {clues.length} / {orderedPlayers.length}
             </span>
           </div>
 
