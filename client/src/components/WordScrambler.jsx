@@ -62,7 +62,12 @@ async function fetchQueue({ count, categorySelections, customCategories, customC
   if (!res.ok) throw new Error("queue_request_failed");
   const data = await res.json();
   if (!Array.isArray(data?.words) || !data.words.length) throw new Error("queue_empty");
-  return data.words.map((w) => String(w || "").trim()).filter(Boolean);
+  return {
+    words: data.words.map((w) => String(w || "").trim()).filter(Boolean),
+    warnings: Array.isArray(data?.warnings)
+      ? data.warnings.map((w) => String(w || "").trim()).filter(Boolean)
+      : [],
+  };
 }
 
 function fmt(sec) {
@@ -113,18 +118,25 @@ export default function WordScrambler() {
   const start = async () => {
     setLoadingQueue(true);
     let q = [];
+    let warnings = [];
     try {
-      q = await fetchQueue({
+      const result = await fetchQueue({
         count: TOTAL_ROUNDS,
         categorySelections: selectedCategories,
         customCategories,
         customCategoryPools,
       });
+      q = result.words;
+      warnings = result.warnings;
     } catch {
       q = makeQueue();
       pushToast("Queue fallback used (offline/server unavailable).", "info");
     } finally {
       setLoadingQueue(false);
+    }
+
+    for (const msg of warnings) {
+      pushToast(msg, "info");
     }
 
     setQueue(q);
@@ -181,6 +193,9 @@ export default function WordScrambler() {
         return withoutRandom.includes(cat.id) ? withoutRandom : [...withoutRandom, cat.id];
       });
       setCustomCategoryLabel("");
+      if (data?.warning) {
+        pushToast(String(data.warning), "info");
+      }
       pushToast(`Custom category ready: ${cat.label}`, "success");
     } catch (e) {
       pushToast(String(e?.message || "Failed to create custom category."), "error");

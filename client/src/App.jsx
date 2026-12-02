@@ -267,6 +267,7 @@ export default function App() {
     async settings(partial) {
       const res = await emit("room:settings", partial);
       if (res.error) pushToast(res.error, "error");
+      else if (res.warning) pushToast(res.warning, "info");
     },
     async sync() {
       await emit("room:sync");

@@ -211,6 +211,14 @@ function parsePoolText(text) {
 }
 
 function extractTextFromResponse(data) {
+  const geminiParts = data?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(geminiParts) && geminiParts.length) {
+    return geminiParts
+      .map((p) => String(p?.text || ""))
+      .filter(Boolean)
+      .join("\n");
+  }
+
   const c0 = data?.choices?.[0]?.message?.content;
   if (typeof c0 === "string") return c0;
   if (Array.isArray(c0)) {
@@ -229,17 +237,174 @@ function extractTextFromResponse(data) {
   return "";
 }
 
-export async function generateCustomCategoryPool(label, size = 24) {
-  const fallback = sampleDistinct(ALL_WORDS, Math.max(12, size));
+function parseJsonSafe(text) {
+  try {
+    return JSON.parse(String(text || ""));
+  } catch {
+    return null;
+  }
+}
 
-  const key = process.env.MINIMAX_API_KEY || process.env.MINIMAX_GLOBAL_API_KEY;
+function fallbackResult(pool, extra = {}) {
+  return {
+    pool,
+    source: "fallback",
+    reason: extra.reason || "fallback",
+    status: extra.status ?? null,
+    providerMessage: extra.providerMessage || "",
+    provider: extra.provider || null,
+    model: extra.model || null,
+  };
+}
+
+function successResult(pool, extra = {}) {
+  return {
+    pool,
+    source: extra.source || "llm",
+    reason: null,
+    status: 200,
+    providerMessage: "",
+    provider: extra.provider || null,
+    model: extra.model || null,
+  };
+}
+
+function getProviderPreference() {
+  const raw = String(process.env.CUSTOM_CATEGORY_AI_PROVIDER || "auto")
+    .trim()
+    .toLowerCase();
+  if (["auto", "gemini", "minimax", "none"].includes(raw)) return raw;
+  return "auto";
+}
+
+function hasGeminiKey() {
+  return !!(
+    process.env.GOOGLE_AI_STUDIO_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY
+  );
+}
+
+function hasMiniMaxKey() {
+  return !!(process.env.MINIMAX_API_KEY || process.env.MINIMAX_GLOBAL_API_KEY);
+}
+
+export function customCategoryFallbackNotice(label, meta) {
+  if (!meta || meta.source !== "fallback") return null;
+
+  if (meta.reason === "insufficient_balance" || meta.status === 402) {
+    return `MiniMax balance issue: custom category "${label}" is using fallback words.`;
+  }
+  if (meta.reason === "rate_limited") {
+    return `Google AI Studio quota/rate limit hit: custom category "${label}" is using fallback words.`;
+  }
+  if (meta.reason === "auth_error") {
+    return `Google AI Studio API key is invalid or blocked: custom category "${label}" is using fallback words.`;
+  }
+  if (meta.reason === "invalid_model") {
+    return `Google AI Studio model "${meta.model || "unknown"}" is unavailable. Using fallback words for "${label}".`;
+  }
+  if (meta.reason === "no_api_key") {
+    return `No AI API key configured: custom category "${label}" is using fallback words.`;
+  }
+  return `Custom category "${label}" is using fallback words right now.`;
+}
+
+async function generateWithGemini(label, size, fallback) {
+  const key =
+    process.env.GOOGLE_AI_STUDIO_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY;
   if (!key) {
-    dlog(`No MiniMax key set; using fallback pool for "${label}"`);
-    return fallback;
+    return fallbackResult(fallback, {
+      reason: "no_api_key",
+      provider: "gemini",
+      model: process.env.GEMINI_MODEL || process.env.GOOGLE_AI_STUDIO_MODEL || "gemini-3.5-flash-lite",
+    });
   }
 
-  const url =
-    process.env.MINIMAX_API_URL || "https://api.minimax.io/v1/chat/completions";
+  const model = process.env.GEMINI_MODEL || process.env.GOOGLE_AI_STUDIO_MODEL || "gemini-3.5-flash-lite";
+  const apiBase =
+    process.env.GEMINI_API_URL ||
+    process.env.GOOGLE_AI_STUDIO_API_URL ||
+    "https://generativelanguage.googleapis.com/v1beta";
+  const base = String(apiBase).replace(/\/+$/, "");
+  const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+
+  const prompt = `Generate ${size} short party-game words for category: "${label}". Return only comma-separated words, no numbering.`;
+
+  try {
+    dlog(`Requesting Gemini pool for category "${label}" (model=${model})`);
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.9 },
+      }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      const parsed = parseJsonSafe(body);
+      const statusText = String(parsed?.error?.status || "").toUpperCase();
+      const providerMessage = String(
+        parsed?.error?.message || parsed?.message || body || ""
+      ).slice(0, 300);
+
+      let reason = "http_error";
+      if (res.status === 429 || statusText.includes("RESOURCE_EXHAUSTED")) reason = "rate_limited";
+      else if ([401, 403].includes(res.status) || statusText.includes("PERMISSION_DENIED")) reason = "auth_error";
+      else if (res.status === 400 && /model|not found|unsupported/i.test(providerMessage)) reason = "invalid_model";
+
+      dlog(`Gemini request failed (${res.status}) for "${label}":`, providerMessage);
+      return fallbackResult(fallback, {
+        reason,
+        status: res.status,
+        providerMessage,
+        provider: "gemini",
+        model,
+      });
+    }
+
+    const data = await res.json();
+    const content = extractTextFromResponse(data);
+    const pool = parsePoolText(content);
+    if (pool.length >= 8) {
+      dlog(`Gemini pool generated for "${label}" with ${pool.length} items.`);
+      return successResult(pool, { source: "gemini", provider: "gemini", model });
+    }
+
+    dlog(`Gemini returned too few items (${pool.length}) for "${label}"; using fallback.`);
+    return fallbackResult(fallback, {
+      reason: "too_few_items",
+      status: 200,
+      providerMessage: `too_few_items:${pool.length}`,
+      provider: "gemini",
+      model,
+    });
+  } catch (error) {
+    dlog(`Gemini request crashed for "${label}"; using fallback.`);
+    return fallbackResult(fallback, {
+      reason: "request_failed",
+      providerMessage: String(error?.message || "request_failed").slice(0, 300),
+      provider: "gemini",
+      model,
+    });
+  }
+}
+
+async function generateWithMiniMax(label, size, fallback) {
+  const key = process.env.MINIMAX_API_KEY || process.env.MINIMAX_GLOBAL_API_KEY;
+  if (!key) {
+    return fallbackResult(fallback, {
+      reason: "no_api_key",
+      provider: "minimax",
+      model: process.env.MINIMAX_MODEL || "MiniMax-M3.1-Flash",
+    });
+  }
+
+  const url = process.env.MINIMAX_API_URL || "https://api.minimax.io/v1/chat/completions";
   const model = process.env.MINIMAX_MODEL || "MiniMax-M3.1-Flash";
   const groupId = process.env.MINIMAX_GROUP_ID || "";
 
@@ -266,8 +431,23 @@ export async function generateCustomCategoryPool(label, size = 24) {
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      dlog(`MiniMax request failed (${res.status}) for "${label}":`, body.slice(0, 300));
-      return fallback;
+      const parsed = parseJsonSafe(body);
+      const errorType = String(parsed?.error?.type || "").toLowerCase();
+      const providerMessage = String(
+        parsed?.error?.message || parsed?.message || body || ""
+      ).slice(0, 300);
+      const reason =
+        res.status === 402 || errorType.includes("insufficient_balance")
+          ? "insufficient_balance"
+          : "http_error";
+      dlog(`MiniMax request failed (${res.status}) for "${label}":`, providerMessage);
+      return fallbackResult(fallback, {
+        reason,
+        status: res.status,
+        providerMessage,
+        provider: "minimax",
+        model,
+      });
     }
 
     const data = await res.json();
@@ -275,14 +455,75 @@ export async function generateCustomCategoryPool(label, size = 24) {
     const pool = parsePoolText(content);
     if (pool.length >= 8) {
       dlog(`MiniMax pool generated for "${label}" with ${pool.length} items.`);
-      return pool;
+      return successResult(pool, { source: "minimax", provider: "minimax", model });
     }
     dlog(`MiniMax returned too few items (${pool.length}) for "${label}"; using fallback.`);
-    return fallback;
-  } catch {
+    return fallbackResult(fallback, {
+      reason: "too_few_items",
+      status: 200,
+      providerMessage: `too_few_items:${pool.length}`,
+      provider: "minimax",
+      model,
+    });
+  } catch (error) {
     dlog(`MiniMax request crashed for "${label}"; using fallback.`);
-    return fallback;
+    return fallbackResult(fallback, {
+      reason: "request_failed",
+      providerMessage: String(error?.message || "request_failed").slice(0, 300),
+      provider: "minimax",
+      model,
+    });
   }
+}
+
+export async function generateCustomCategoryPoolDetailed(label, size = 24) {
+  const fallback = sampleDistinct(ALL_WORDS, Math.max(12, size));
+  const pref = getProviderPreference();
+
+  if (pref === "none") {
+    return fallbackResult(fallback, { reason: "provider_disabled" });
+  }
+
+  const candidates = [];
+  if (pref === "gemini") {
+    candidates.push("gemini");
+  } else if (pref === "minimax") {
+    candidates.push("minimax");
+  } else if (hasGeminiKey()) {
+    candidates.push("gemini");
+    if (hasMiniMaxKey()) candidates.push("minimax");
+  } else if (hasMiniMaxKey()) {
+    candidates.push("minimax");
+  }
+
+  if (!candidates.length) {
+    dlog(`No AI keys configured; using fallback pool for "${label}"`);
+    return fallbackResult(fallback, { reason: "no_api_key" });
+  }
+
+  let lastFallback = null;
+
+  for (const provider of candidates) {
+    const result =
+      provider === "gemini"
+        ? await generateWithGemini(label, size, fallback)
+        : await generateWithMiniMax(label, size, fallback);
+
+    if (result.source !== "fallback") return result;
+    lastFallback = result;
+
+    // In auto mode, attempt the next provider after HTTP/auth/quota issues.
+    // For content-related responses (too few items), keep current fallback.
+    if (result.reason === "too_few_items") return result;
+    if (pref !== "auto") return result;
+  }
+
+  return lastFallback || fallbackResult(fallback, { reason: "request_failed" });
+}
+
+export async function generateCustomCategoryPool(label, size = 24) {
+  const result = await generateCustomCategoryPoolDetailed(label, size);
+  return result.pool;
 }
 
 export function normalizeWord(text) {

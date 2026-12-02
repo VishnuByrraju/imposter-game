@@ -19,7 +19,8 @@ import {
 } from "./rooms.js";
 import {
   drawWords,
-  generateCustomCategoryPool,
+  generateCustomCategoryPoolDetailed,
+  customCategoryFallbackNotice,
   makeCustomCategoryId,
   sanitizeCustomCategoryLabel,
   normalizeWord,
@@ -50,7 +51,9 @@ app.post("/api/scrambler/custom-category", async (req, res) => {
   if (!label) return res.status(400).json({ error: "Category name cannot be empty." });
 
   const size = Math.max(12, Math.min(64, Number(req.body?.size || 24)));
-  const pool = await generateCustomCategoryPool(label, size);
+  const generated = await generateCustomCategoryPoolDetailed(label, size);
+  const pool = generated.pool;
+  const warning = customCategoryFallbackNotice(label, generated);
 
   return res.json({
     ok: true,
@@ -59,6 +62,7 @@ app.post("/api/scrambler/custom-category", async (req, res) => {
       label,
       pool,
     },
+    ...(warning ? { warning } : {}),
   });
 });
 
@@ -87,6 +91,7 @@ app.post("/api/scrambler/queue", async (req, res) => {
       : {};
 
   const customCategoryPools = { ...customCategoryPoolsInput };
+  const warnings = new Set();
 
   // Robustness: if selected custom categories are missing/empty on client state,
   // rebuild them server-side via the same generator used by Imposter mode.
@@ -113,9 +118,13 @@ app.post("/api/scrambler/queue", async (req, res) => {
 
     const label = customById.get(id)?.label;
     if (!label) continue;
-    const generated = await generateCustomCategoryPool(label, 24);
-    customCategoryPools[id] = generated;
-    dlog(`scrambler: regenerated pool id=${id} label="${label}" size=${generated.length}`);
+    const generated = await generateCustomCategoryPoolDetailed(label, 24);
+    customCategoryPools[id] = generated.pool;
+    const warning = customCategoryFallbackNotice(label, generated);
+    if (warning) warnings.add(warning);
+    dlog(
+      `scrambler: regenerated pool id=${id} label="${label}" size=${generated.pool.length} source=${generated.source} reason=${generated.reason || "ok"}`
+    );
   }
 
   const words = [];
@@ -146,7 +155,7 @@ app.post("/api/scrambler/queue", async (req, res) => {
     words.push(w);
   }
 
-  return res.json({ ok: true, words });
+  return res.json({ ok: true, words, warnings: [...warnings] });
 });
 
 // Serve the built client (npm run build) in production, if present.
@@ -381,10 +390,22 @@ io.on("connection", (socket) => {
       const label = String(payload.addCustomCategoryLabel || "").trim();
       if (!label) return cb?.({ error: "Custom category name cannot be empty." });
 
-      const pool = await generateCustomCategoryPool(label, 24);
-      dlog(`room:settings addCustomCategory label="${label}" poolSize=${pool.length}`);
+      const generated = await generateCustomCategoryPoolDetailed(label, 24);
+      const pool = generated.pool;
+      const warning = customCategoryFallbackNotice(label, generated);
+      dlog(
+        `room:settings addCustomCategory label="${label}" poolSize=${pool.length} source=${generated.source} reason=${generated.reason || "ok"}`
+      );
       const addRes = room.addCustomCategory(label, pool);
       if (addRes.error) return cb?.(addRes);
+      if (warning) {
+        room.updateSettings(payload);
+        dlog(`room:settings code=${room.code} keys=${Object.keys(payload).join(",")}`);
+        cb?.({ ok: true, warning });
+        saveRooms();
+        sync(room);
+        return;
+      }
     }
 
     room.updateSettings(payload);
