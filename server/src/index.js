@@ -62,7 +62,7 @@ app.post("/api/scrambler/custom-category", async (req, res) => {
   });
 });
 
-app.post("/api/scrambler/queue", (req, res) => {
+app.post("/api/scrambler/queue", async (req, res) => {
   const count = Math.max(5, Math.min(30, Number(req.body?.count || 10)));
 
   const selectionsRaw = Array.isArray(req.body?.categorySelections)
@@ -81,10 +81,42 @@ app.post("/api/scrambler/queue", (req, res) => {
         .filter((c) => c.id && c.label)
     : [];
 
-  const customCategoryPools =
+  const customCategoryPoolsInput =
     req.body?.customCategoryPools && typeof req.body.customCategoryPools === "object"
       ? req.body.customCategoryPools
       : {};
+
+  const customCategoryPools = { ...customCategoryPoolsInput };
+
+  // Robustness: if selected custom categories are missing/empty on client state,
+  // rebuild them server-side via the same generator used by Imposter mode.
+  const customById = new Map(customCategories.map((c) => [c.id, c]));
+  const selectedCustomIds = categorySelections
+    .filter((id) => String(id).startsWith("custom::"));
+
+  for (const id of selectedCustomIds) {
+    if (!customById.has(id)) {
+      const fallbackLabel = sanitizeCustomCategoryLabel(
+        String(id).replace(/^custom::/, "").replace(/-/g, " ")
+      );
+      if (fallbackLabel) {
+        const c = { id, label: fallbackLabel };
+        customCategories.push(c);
+        customById.set(id, c);
+      }
+    }
+
+    const existingPool = Array.isArray(customCategoryPools[id])
+      ? customCategoryPools[id].filter(Boolean)
+      : [];
+    if (existingPool.length >= 8) continue;
+
+    const label = customById.get(id)?.label;
+    if (!label) continue;
+    const generated = await generateCustomCategoryPool(label, 24);
+    customCategoryPools[id] = generated;
+    dlog(`scrambler: regenerated pool id=${id} label="${label}" size=${generated.length}`);
+  }
 
   const words = [];
   const seen = new Set();
