@@ -34,8 +34,7 @@ export default function VotePhase() {
 
   const iAmLastGuesser =
     isLastGuessPhase &&
-    room.lastGuessImposterId === playerId &&
-    role?.isImposter;
+    room.lastGuessImposterId === playerId;
   const me = players.find((p) => p.id === playerId);
   const waitingNextRound = me?.isActive === false;
 

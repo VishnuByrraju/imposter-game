@@ -433,19 +433,45 @@ function Settings({ s, isHost, set, maxImposters }) {
         </button>
 
         {/* Decoy word mode */}
-        <button
-          disabled={!isHost}
-          onClick={() => set({ decoyWordMode: !s.decoyWordMode })}
-          className={`flex items-center justify-between border p-3 text-left transition ${
-            s.decoyWordMode ? "border-gold/50 bg-gold/5" : "border-line bg-panel-2"
-          } ${!isHost && "cursor-default"}`}
-        >
+      <button
+        disabled={!isHost}
+        onClick={() =>
+          set(
+            s.decoyWordMode
+              ? { decoyWordMode: false, hiddenImposterIdentity: false }
+              : { decoyWordMode: true }
+          )
+        }
+        className={`flex items-center justify-between border p-3 text-left transition ${
+          s.decoyWordMode ? "border-gold/50 bg-gold/5" : "border-line bg-panel-2"
+        } ${!isHost && "cursor-default"}`}
+      >
           <div>
             <div className="label">Decoy word mode</div>
             <div className="mt-1 text-sm text-ink-dim">Imposter gets related word</div>
           </div>
           <Toggle on={!!s.decoyWordMode} />
-        </button>
+      </button>
+
+      {/* Hidden imposter identity (undercover) */}
+      <button
+        disabled={!isHost || !s.decoyWordMode}
+        onClick={() => set({ hiddenImposterIdentity: !s.hiddenImposterIdentity })}
+        className={`mt-2 flex items-center justify-between border p-3 text-left transition ${
+          s.hiddenImposterIdentity ? "border-safe/50 bg-safe/5" : "border-line bg-panel-2"
+        } ${(!isHost || !s.decoyWordMode) && "cursor-default opacity-60"}`}
+      >
+        <div>
+          <div className="label">Undercover identity</div>
+          <div className="mt-1 text-sm text-ink-dim">
+            Imposter gets decoy word but sees normal role file (doesn't know they are imposter)
+          </div>
+          {!s.decoyWordMode && (
+            <div className="mt-1 text-xs text-ink-faint">Enable decoy word mode first</div>
+          )}
+        </div>
+        <Toggle on={!!s.hiddenImposterIdentity} />
+      </button>
       </div>
 
       {/* Custom word mode */}

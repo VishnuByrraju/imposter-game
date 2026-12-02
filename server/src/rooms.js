@@ -71,6 +71,7 @@ const DEFAULT_SETTINGS = {
   showCategoryToImposter: true,
   imposterKnowsOtherImposters: true,
   decoyWordMode: false,
+  hiddenImposterIdentity: false,
   clueSubmissionEnabled: true,
   clueTurnTimerSec: 30,
   discussionTimerSec: 120,
@@ -535,8 +536,18 @@ class Room {
     if (partial.imposterKnowsOtherImposters !== undefined) {
       s.imposterKnowsOtherImposters = !!partial.imposterKnowsOtherImposters;
     }
-    if (partial.decoyWordMode !== undefined) s.decoyWordMode = !!partial.decoyWordMode;
+    if (partial.decoyWordMode !== undefined) {
+      s.decoyWordMode = !!partial.decoyWordMode;
+      if (!s.decoyWordMode) s.hiddenImposterIdentity = false;
+    }
+    if (partial.hiddenImposterIdentity !== undefined) {
+      s.hiddenImposterIdentity = !!partial.hiddenImposterIdentity;
+    }
     if (partial.clueSubmissionEnabled !== undefined) s.clueSubmissionEnabled = !!partial.clueSubmissionEnabled;
+
+    if (s.hiddenImposterIdentity && !s.decoyWordMode) {
+      s.hiddenImposterIdentity = false;
+    }
 
     if (partial.clueTurnTimerSec !== undefined) {
       s.clueTurnTimerSec = clamp(Number(partial.clueTurnTimerSec || s.clueTurnTimerSec), 10, 120);
@@ -587,9 +598,12 @@ class Room {
     // Return null so client does not render a misleading "No word" file.
     if (!role) return null;
     const isImposter = role === "IMPOSTER";
+    const hideIdentity = !!this.settings.hiddenImposterIdentity && !!this.settings.decoyWordMode && isImposter;
+    const visibleIsImposter = hideIdentity ? false : isImposter;
+    const visibleRole = hideIdentity ? "CREWMATE" : role;
 
     const allies =
-      isImposter && this.settings.imposterKnowsOtherImposters && this.imposterIds.length > 1
+      visibleIsImposter && this.settings.imposterKnowsOtherImposters && this.imposterIds.length > 1
         ? this.imposterIds
             .filter((id) => id !== playerId)
             .map((id) => this.players.get(id)?.name)
@@ -598,15 +612,16 @@ class Room {
 
     return {
       round: this.round,
-      role,
+      role: visibleRole,
       mode: this.settings.mode,
-      isImposter,
+      isImposter: visibleIsImposter,
+      identityHidden: hideIdentity,
       word: this.words.get(playerId) || null,
       category:
-        !isImposter || this.settings.showCategoryToImposter || this.settings.revealCategory
+        !visibleIsImposter || this.settings.showCategoryToImposter || this.settings.revealCategory
           ? this.category
           : null,
-      hint: isImposter && this.settings.mode === MODES.NOWORD ? this.hint : null,
+      hint: visibleIsImposter && this.settings.mode === MODES.NOWORD ? this.hint : null,
       imposterCount: this.imposterIds.length,
       allies,
     };
