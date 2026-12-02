@@ -72,6 +72,15 @@ function fmt(sec) {
   return `${mm}:${ss}`;
 }
 
+function buildHint(word) {
+  const raw = String(word || "").trim();
+  if (!raw) return "";
+  const compact = raw.replace(/\s+/g, "");
+  const first = compact.charAt(0).toUpperCase();
+  const vowels = (compact.match(/[aeiou]/gi) || []).length;
+  return `Starts with ${first} · ${compact.length} letters · ${vowels} vowels`;
+}
+
 export default function WordScrambler() {
   const { actions, pushToast } = useGame();
 
@@ -90,6 +99,8 @@ export default function WordScrambler() {
   const [customCategoryLabel, setCustomCategoryLabel] = useState("");
   const [loadingQueue, setLoadingQueue] = useState(false);
   const [addingCustom, setAddingCustom] = useState(false);
+  const [hintUsed, setHintUsed] = useState(false);
+  const [revealed, setRevealed] = useState(false);
 
   const answer = queue[round - 1] || "";
 
@@ -124,6 +135,8 @@ export default function WordScrambler() {
     setCorrect(0);
     setMissed(0);
     setScrambled(scrambleWord(q[0] || ""));
+    setHintUsed(false);
+    setRevealed(false);
     setStatus("playing");
   };
 
@@ -196,10 +209,16 @@ export default function WordScrambler() {
     setGuess("");
     setSecondsLeft(ROUND_TIME_SEC);
     setScrambled(scrambleWord(queue[nextRound - 1] || ""));
+    setHintUsed(false);
+    setRevealed(false);
   };
 
   const submit = () => {
     if (!answer) return;
+    if (revealed) {
+      pushToast("Answer already revealed. Move to next word.", "info");
+      return;
+    }
     const ok = normalize(guess) === normalize(answer);
     if (ok) {
       pushToast("Correct!", "success");
@@ -213,6 +232,19 @@ export default function WordScrambler() {
     if (!answer) return;
     pushToast(`Skipped. Word was ${answer.toUpperCase()}.`, "info");
     moveNext(false);
+  };
+
+  const useHint = () => {
+    if (!answer || hintUsed) return;
+    setHintUsed(true);
+    setScore((n) => Math.max(0, n - 5));
+    pushToast("Hint used (-5 points)", "info");
+  };
+
+  const revealAnswer = () => {
+    if (!answer || revealed) return;
+    setRevealed(true);
+    pushToast(`Answer: ${answer.toUpperCase()}`, "info");
   };
 
   useEffect(() => {
@@ -331,6 +363,18 @@ export default function WordScrambler() {
             {scrambled || "----"}
           </div>
 
+          {hintUsed && (
+            <div className="mb-3 border border-gold/40 bg-gold/5 px-3 py-2 text-sm text-gold">
+              Hint · {buildHint(answer)}
+            </div>
+          )}
+
+          {revealed && (
+            <div className="mb-3 border border-safe/40 bg-safe/10 px-3 py-2 text-sm text-safe">
+              Revealed answer · <span className="mono">{String(answer || "").toUpperCase()}</span>
+            </div>
+          )}
+
           <div className="mb-2 label">Your answer</div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
@@ -341,13 +385,36 @@ export default function WordScrambler() {
               onChange={(e) => setGuess(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submit()}
               maxLength={24}
+              disabled={revealed}
             />
-            <button className="btn-primary sm:w-36" onClick={submit}>
+            <button className="btn-primary sm:w-36" onClick={submit} disabled={revealed}>
               Submit
             </button>
             <button className="btn-ghost sm:w-28" onClick={skip}>
               Skip
             </button>
+          </div>
+
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <button
+              className="btn-ghost sm:w-36"
+              onClick={useHint}
+              disabled={hintUsed || revealed}
+            >
+              {hintUsed ? "Hint used" : "Use hint"}
+            </button>
+            <button
+              className="btn-ghost sm:w-44"
+              onClick={revealAnswer}
+              disabled={revealed}
+            >
+              {revealed ? "Answer revealed" : "Reveal answer"}
+            </button>
+            {revealed && (
+              <button className="btn-primary sm:w-40" onClick={() => moveNext(false)}>
+                Next word
+              </button>
+            )}
           </div>
         </Panel>
       )}
