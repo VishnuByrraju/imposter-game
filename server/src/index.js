@@ -17,7 +17,13 @@ import {
   listRooms,
   saveRooms,
 } from "./rooms.js";
-import { generateCustomCategoryPool } from "./words.js";
+import {
+  drawWords,
+  generateCustomCategoryPool,
+  makeCustomCategoryId,
+  sanitizeCustomCategoryLabel,
+  normalizeWord,
+} from "./words.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4000);
@@ -36,6 +42,79 @@ app.get("/health", (_req, res) => res.json({ ok: true }));
 
 app.get("/api/public-rooms", (_req, res) => {
   res.json({ rooms: listPublicRooms(40) });
+});
+
+app.post("/api/scrambler/custom-category", async (req, res) => {
+  const raw = String(req.body?.label || "").trim();
+  const label = sanitizeCustomCategoryLabel(raw);
+  if (!label) return res.status(400).json({ error: "Category name cannot be empty." });
+
+  const size = Math.max(12, Math.min(64, Number(req.body?.size || 24)));
+  const pool = await generateCustomCategoryPool(label, size);
+
+  return res.json({
+    ok: true,
+    category: {
+      id: makeCustomCategoryId(label),
+      label,
+      pool,
+    },
+  });
+});
+
+app.post("/api/scrambler/queue", (req, res) => {
+  const count = Math.max(5, Math.min(30, Number(req.body?.count || 10)));
+
+  const selectionsRaw = Array.isArray(req.body?.categorySelections)
+    ? req.body.categorySelections
+    : ["random"];
+  const categorySelections = selectionsRaw
+    .map((x) => String(x || "").trim())
+    .filter(Boolean);
+
+  const customCategories = Array.isArray(req.body?.customCategories)
+    ? req.body.customCategories
+        .map((c) => ({
+          id: String(c?.id || "").trim(),
+          label: sanitizeCustomCategoryLabel(c?.label || ""),
+        }))
+        .filter((c) => c.id && c.label)
+    : [];
+
+  const customCategoryPools =
+    req.body?.customCategoryPools && typeof req.body.customCategoryPools === "object"
+      ? req.body.customCategoryPools
+      : {};
+
+  const words = [];
+  const seen = new Set();
+  const maxTries = count * 8;
+  let tries = 0;
+
+  while (words.length < count && tries < maxTries) {
+    tries += 1;
+    const draw = drawWords(categorySelections, 1, {
+      customCategories,
+      customCategoryPools,
+    });
+    const w = String(draw.words?.[0] || "").trim();
+    const key = normalizeWord(w);
+    if (!w || !key || seen.has(key)) continue;
+    seen.add(key);
+    words.push(w);
+  }
+
+  // Fill if uniqueness was exhausted.
+  while (words.length < count) {
+    const draw = drawWords(categorySelections, 1, {
+      customCategories,
+      customCategoryPools,
+    });
+    const w = String(draw.words?.[0] || "").trim() || "Mystery";
+    words.push(w);
+  }
+
+  return res.json({ ok: true, words });
 });
 
 // Serve the built client (npm run build) in production, if present.

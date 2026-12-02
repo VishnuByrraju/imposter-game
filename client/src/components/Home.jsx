@@ -80,6 +80,12 @@ export default function Home() {
             >
               Join with a case code
             </button>
+            <button
+              className="btn-ghost"
+              onClick={actions.openScrambler}
+            >
+              Play Word Scrambler
+            </button>
           </div>
         ) : (
           <div className="flex flex-col gap-3">

@@ -6,6 +6,7 @@ import WaitingRoom from "./components/WaitingRoom.jsx";
 import CluePhase from "./components/CluePhase.jsx";
 import VotePhase from "./components/VotePhase.jsx";
 import RevealPhase from "./components/RevealPhase.jsx";
+import WordScrambler from "./components/WordScrambler.jsx";
 import Toasts from "./components/Toasts.jsx";
 import EmoteLayer from "./components/EmoteLayer.jsx";
 
@@ -25,6 +26,7 @@ export default function App() {
   const [restoring, setRestoring] = useState(!!getSavedRoom());
   const [busy, setBusy] = useState(false); // guards double-tap create/join
   const [lastStateAt, setLastStateAt] = useState(Date.now());
+  const [miniGame, setMiniGame] = useState(null); // "scrambler" | null
   const playerId = getPlayerId();
 
   const pushToast = useCallback((message, type = "info") => {
@@ -192,8 +194,17 @@ export default function App() {
       else {
         saveRoom(res.code);
         window.history.replaceState({}, "", `${window.location.pathname}?room=${res.code}`);
+        if (res.waitingNextRound) {
+          pushToast("Joined mid-game. You will play from next round.");
+        }
         socket.emit("room:sync");
       }
+    },
+    openScrambler() {
+      setMiniGame("scrambler");
+    },
+    closeMiniGame() {
+      setMiniGame(null);
     },
     async start() {
       const res = await emit("game:start");
@@ -293,6 +304,7 @@ export default function App() {
     actions,
     emotes,
     busy,
+    miniGame,
   };
 
   const phaseToScreen = (phase) => {
@@ -302,7 +314,7 @@ export default function App() {
     return "lobby";
   };
 
-  const screen = restoring && !room ? "restoring" : !room ? "home" : phaseToScreen(room.phase);
+  const screen = restoring && !room ? "restoring" : !room ? (miniGame === "scrambler" ? "scrambler" : "home") : phaseToScreen(room.phase);
 
   const renderScreen = () => {
     if (screen === "restoring") return <Restoring />;
@@ -311,6 +323,7 @@ export default function App() {
     if (screen === "clue") return <CluePhase />;
     if (screen === "vote") return <VotePhase />;
     if (screen === "reveal") return <RevealPhase />;
+    if (screen === "scrambler") return <WordScrambler />;
     return <ScreenRecovery phase={room?.phase} onRetry={actions.sync} onLeave={actions.leave} />;
   };
 
